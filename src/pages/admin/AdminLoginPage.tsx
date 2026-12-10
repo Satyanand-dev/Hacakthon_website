@@ -1,0 +1,151 @@
+import { Lock, Mail, Moon, ShieldCheck, Sun, Zap } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Button, Card, CardContent, Input } from '../../components/ui/primitives';
+import { useToast } from '../../components/ui/toast';
+import { useAdminAuth } from '../../contexts/AdminAuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { isSupabaseConfigured } from '../../lib/supabase';
+
+export function AdminLoginPage() {
+  const { admin, signIn } = useAdminAuth();
+  const { theme, toggleTheme } = useTheme();
+  const { toast } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [email, setEmail] = useState('admin@pixelhacks.dev');
+  const [password, setPassword] = useState('pixelhacks2026');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  if (admin) {
+    const redirectTo = (location.state as { from?: string } | null)?.from || '/admin/dashboard';
+    return <Navigate to={redirectTo} replace />;
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const user = await signIn(email, password);
+      toast({
+        title: `Welcome back, ${user.name}`,
+        description: 'Signed in to PixelHacks Admin Console.',
+        type: 'success',
+      });
+      const redirectTo = (location.state as { from?: string } | null)?.from || '/admin/dashboard';
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
+      setError(msg);
+      toast({ title: 'Authentication failed', description: msg, type: 'error' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 dark:bg-slate-950">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-label="Toggle theme"
+        className="absolute right-6 top-6 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+      >
+        {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      </button>
+
+      <div className="w-full max-w-md space-y-6">
+        <div className="text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white shadow-lg shadow-indigo-500/25">
+            <Zap className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            PixelHacks Admin Login
+          </h1>
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+            Sign in with your organizer credentials to manage the 6-hour hackathon.
+          </p>
+        </div>
+
+        <Card>
+          <CardContent className="p-6">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-email"
+                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Admin Email
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    id="admin-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@pixelhacks.dev"
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    id="admin-password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                  {error}
+                </div>
+              )}
+
+              <Button type="submit" className="w-full" size="lg" disabled={submitting}>
+                <ShieldCheck className="h-4 w-4" />
+                {submitting ? 'Signing in...' : 'Sign In to Admin Console'}
+              </Button>
+            </form>
+
+            <div className="mt-5 rounded-xl border border-indigo-200/70 bg-indigo-50/70 p-3 text-xs text-indigo-800 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200">
+              {isSupabaseConfigured ? (
+                <p>Connected to Supabase Auth (`VITE_SUPABASE_URL` detected).</p>
+              ) : (
+                <p>
+                  <strong>Demo mode active:</strong> Supabase env vars are not set, so pre-filled
+                  admin credentials sign you in locally using mock data.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+          <Link to="/" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+            ← Back to Public Event Page
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}

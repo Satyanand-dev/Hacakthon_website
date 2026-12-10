@@ -1,5 +1,6 @@
 import { Code2, LogIn, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { EVENT_INFO } from '../data/hackathonData';
 import type { AuthSession } from '../types/auth';
 
@@ -40,6 +41,12 @@ export function Navbar({ session, onOpenLogin, onLogout, onOpenRegister }: Navba
               {link.label}
             </a>
           ))}
+          <Link
+            to="/admin/login"
+            className="text-sm font-medium text-indigo-300 transition-colors hover:text-indigo-200"
+          >
+            Admin Console
+          </Link>
 
           <div className="flex items-center gap-3 border-l border-slate-800 pl-6">
             {session ? (
@@ -113,6 +120,13 @@ export function Navbar({ session, onOpenLogin, onLogout, onOpenRegister }: Navba
                 {link.label}
               </a>
             ))}
+            <Link
+              to="/admin/login"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-md px-2 py-1.5 text-sm font-medium text-indigo-300 hover:bg-slate-900 hover:text-indigo-200"
+            >
+              Admin Console
+            </Link>
 
             {session ? (
               <>

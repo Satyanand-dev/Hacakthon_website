@@ -1,0 +1,146 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import type { ParticipantView, Team, TeamView } from '../types/admin';
+import { exportRowsToExcel } from './excelExport';
+import { getMockDb, pushActivity, subscribeMockDb, updateMockDb } from './mockStore';
+
+export function buildParticipantViews(): ParticipantView[] {
+  const db = getMockDb();
+  const membershipMap = new Map(db.team_members.map((tm) => [tm.participant_id, tm]));
+  const teamMap = new Map(db.teams.map((t) => [t.id, t]));
+  const attendanceMap = new Map(db.attendance.map((a) => [a.participant_id, a]));
+
+  return db.participants.map((p) => {
+    const membership = membershipMap.get(p.id);
+    const team = membership ? teamMap.get(membership.team_id) ?? null : null;
+    const att = attendanceMap.get(p.id);
+
+    return {
+      ...p,
+      team_id: team?.id ?? null,
+      team_name: team?.name ?? null,
+      team_code: team?.code ?? null,
+      team_role: membership?.role ?? null,
+      attendance_status: att ? 'present' : 'absent',
+      checked_in_at: att?.marked_at ?? null,
+    };
+  });
+}
+
+export function buildTeamViews(): TeamView[] {
+  const db = getMockDb();
+  const participantViews = buildParticipantViews();
+  const participantMap = new Map(participantViews.map((p) => [p.id, p]));
+  const problemMap = new Map(db.problem_statements.map((ps) => [ps.id, ps]));
+  const submissionMap = new Map(db.submissions.map((s) => [s.team_id, s]));
+  const { min_team_size, max_team_size } = db.settings;
+
+  return db.teams.map((team) => {
+    const members = db.team_members
+      .filter((tm) => tm.team_id === team.id)
+      .map((tm) => participantMap.get(tm.participant_id))
+      .filter((p): p is ParticipantView => Boolean(p));
+
+    const leader = participantMap.get(team.leader_id) ?? members[0] ?? null;
+    const problem = team.problem_statement_id
+      ? problemMap.get(team.problem_statement_id) ?? null
+      : null;
+    const submission = submissionMap.get(team.id) ?? null;
+    const memberCount = members.length;
+
+    return {
+      ...team,
+      leader,
+      members,
+      member_count: memberCount,
+      is_size_valid: memberCount >= min_team_size && memberCount <= max_team_size,
+      problem_statement: problem,
+      submission,
+      submission_status: submission ? 'submitted' : 'pending',
+    };
+  });
+}
+
+export const participantsService = {
+  async listParticipants(): Promise<ParticipantView[]> {
+    if (isSupabaseConfigured && supabase) {
+      // Ready for live Supabase query; falls back cleanly if tables aren't seeded yet
+      const { data, error } = await supabase.from('participants').select('*');
+      if (!error && data && data.length > 0) {
+        // When wired to live tables, merge similarly
+      }
+    }
+    return buildParticipantViews();
+  },
+
+  async listTeams(): Promise<TeamView[]> {
+    return buildTeamViews();
+  },
+
+  async updateTeam(
+    teamId: string,
+    patch: Partial<Pick<Team, 'name' | 'code' | 'problem_statement_id'>>,
+  ): Promise<TeamView | null> {
+    updateMockDb((draft) => {
+      const idx = draft.teams.findIndex((t) => t.id === teamId);
+      if (idx === -1) return;
+      draft.teams[idx] = { ...draft.teams[idx], ...patch };
+      pushActivity(draft, {
+        type: 'team_created',
+        title: 'Team updated',
+        description: `Updated details for ${draft.teams[idx].name}`,
+      });
+    });
+    return buildTeamViews().find((t) => t.id === teamId) ?? null;
+  },
+
+  async removeTeamMember(teamId: string, participantId: string): Promise<void> {
+    updateMockDb((draft) => {
+      draft.team_members = draft.team_members.filter(
+        (tm) => !(tm.team_id === teamId && tm.participant_id === participantId),
+      );
+      const team = draft.teams.find((t) => t.id === teamId);
+      if (team && team.leader_id === participantId) {
+        const nextMember = draft.team_members.find((tm) => tm.team_id === teamId);
+        if (nextMember) {
+          team.leader_id = nextMember.participant_id;
+          nextMember.role = 'leader';
+        }
+      }
+    });
+  },
+
+  exportParticipantsExcel(participants: ParticipantView[]): void {
+    const rows = participants.map((p) => ({
+      Name: p.name,
+      Email: p.email,
+      College: p.college,
+      'Roll No': p.roll_no,
+      Phone: p.phone,
+      Team: p.team_name ?? 'Unassigned',
+      'Team Code': p.team_code ?? '—',
+      Attendance: p.attendance_status.toUpperCase(),
+      'ID Card': p.id_card_status.toUpperCase(),
+      'QR Code': p.qr_code,
+    }));
+    exportRowsToExcel(rows, 'Participants', 'pixelhacks-participants.xlsx');
+  },
+
+  exportTeamsExcel(teams: TeamView[]): void {
+    const rows = teams.map((t) => ({
+      'Team Name': t.name,
+      'Team Code': t.code,
+      Leader: t.leader?.name ?? '—',
+      'Member Count': t.member_count,
+      'Size Status': t.is_size_valid ? 'Valid' : 'Out of range',
+      'Problem Statement': t.problem_statement
+        ? `${t.problem_statement.code}: ${t.problem_statement.title}`
+        : 'Not selected',
+      Submission: t.submission_status.toUpperCase(),
+    }));
+    exportRowsToExcel(rows, 'Teams', 'pixelhacks-teams.xlsx');
+  },
+
+  subscribe(listener: () => void): () => void {
+    return subscribeMockDb(listener);
+  },
+};

@@ -1,14 +1,32 @@
 import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Footer } from './components/Footer';
 import { Hero } from './components/Hero';
 import { LoginModal } from './components/LoginModal';
 import { Navbar } from './components/Navbar';
 import { PrizesAndFaq } from './components/PrizesAndFaq';
+import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { RegisterModal } from './components/RegisterModal';
 import { RoleDashboard } from './components/RoleDashboard';
 import { Schedule } from './components/Schedule';
 import { Tracks } from './components/Tracks';
+import { ToastProvider } from './components/ui/toast';
+import { AdminAuthProvider } from './contexts/AdminAuthContext';
+import { ThemeProvider } from './contexts/ThemeContext';
+import { TimerProvider } from './contexts/TimerContext';
 import { INITIAL_APPLICATIONS } from './data/hackathonData';
+import { AdminLayout } from './layouts/AdminLayout';
+import { AdminLoginPage } from './pages/admin/AdminLoginPage';
+import { AttendanceScanPage } from './pages/admin/AttendanceScanPage';
+import { DashboardPage } from './pages/admin/DashboardPage';
+import { EmailsPage } from './pages/admin/EmailsPage';
+import { EvaluationPage } from './pages/admin/EvaluationPage';
+import { ProblemsPage } from './pages/admin/ProblemsPage';
+import { SettingsPage } from './pages/admin/SettingsPage';
+import { SubmissionsPage } from './pages/admin/SubmissionsPage';
+import { TeamsPage } from './pages/admin/TeamsPage';
+import { TimerPage } from './pages/admin/TimerPage';
+import { WinnersPage } from './pages/admin/WinnersPage';
 import type { ApplicationStatus, AuthSession, HackerApplication } from './types/auth';
 
 const SESSION_STORAGE_KEY = 'hacksphere_auth_session';
@@ -31,7 +49,7 @@ function loadSavedSession(): AuthSession | null {
   }
 }
 
-export function App() {
+function PublicLandingPage() {
   const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
   const [applications, setApplications] = useState<HackerApplication[]>(INITIAL_APPLICATIONS);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
@@ -117,6 +135,44 @@ export function App() {
         onSubmitApplication={handleAddApplication}
       />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <AdminAuthProvider>
+          <TimerProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/" element={<PublicLandingPage />} />
+                <Route path="/admin/login" element={<AdminLoginPage />} />
+
+                <Route path="/admin" element={<ProtectedAdminRoute />}>
+                  <Route element={<AdminLayout />}>
+                    <Route index element={<Navigate to="/admin/dashboard" replace />} />
+                    <Route path="dashboard" element={<DashboardPage />} />
+                    <Route path="teams" element={<TeamsPage />} />
+                    <Route path="teams/:teamId" element={<TeamsPage />} />
+                    <Route path="attendance" element={<AttendanceScanPage />} />
+                    <Route path="problems" element={<ProblemsPage />} />
+                    <Route path="timer" element={<TimerPage />} />
+                    <Route path="submissions" element={<SubmissionsPage />} />
+                    <Route path="evaluation" element={<EvaluationPage />} />
+                    <Route path="winners" element={<WinnersPage />} />
+                    <Route path="emails" element={<EmailsPage />} />
+                    <Route path="settings" element={<SettingsPage />} />
+                  </Route>
+                </Route>
+
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </TimerProvider>
+        </AdminAuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
   );
 }
 

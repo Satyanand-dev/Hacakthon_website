@@ -1,0 +1,768 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Edit3,
+  ExternalLink,
+  IdCard,
+  Search,
+  UserMinus,
+  Users,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { QrCodeSvg } from '../../components/QrCodeSvg';
+import { ConfirmDialog, Dialog, Drawer } from '../../components/ui/dialog';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  Input,
+  Select,
+} from '../../components/ui/primitives';
+import { useToast } from '../../components/ui/toast';
+import { cn, formatDateTime, getInitials } from '../../lib/utils';
+import { participantsService } from '../../services/participantsService';
+import { problemsService } from '../../services/problemsService';
+import { settingsService } from '../../services/settingsService';
+import type { ParticipantView, ProblemStatement, TeamView } from '../../types/admin';
+
+const PAGE_SIZE = 8;
+
+function TeamDetailContent({
+  team,
+  problems,
+  minSize,
+  maxSize,
+  onSaveTeam,
+  onRemoveMember,
+}: {
+  team: TeamView;
+  problems: ProblemStatement[];
+  minSize: number;
+  maxSize: number;
+  onSaveTeam: (teamId: string, patch: { name: string; code: string; problem_statement_id: string | null }) => Promise<void>;
+  onRemoveMember: (teamId: string, participantId: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(team.name);
+  const [code, setCode] = useState(team.code);
+  const [problemId, setProblemId] = useState<string>(team.problem_statement_id ?? '');
+  const [confirmRemove, setConfirmRemove] = useState<ParticipantView | null>(null);
+
+  useEffect(() => {
+    setName(team.name);
+    setCode(team.code);
+    setProblemId(team.problem_statement_id ?? '');
+    setEditing(false);
+  }, [team]);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    await onSaveTeam(team.id, {
+      name: name.trim(),
+      code: code.trim().toUpperCase(),
+      problem_statement_id: problemId || null,
+    });
+    setEditing(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header summary */}
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+        <div>
+          <div className="flex items-center gap-2">
+            <h4 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              {team.name}
+            </h4>
+            <Badge variant="indigo">{team.code}</Badge>
+            {!team.is_size_valid && (
+              <Badge variant="warning">
+                <AlertTriangle className="h-3 w-3" />
+                {team.member_count < minSize ? `< ${minSize} members` : `> ${maxSize} members`}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Leader: <strong className="text-slate-700 dark:text-slate-200">{team.leader?.name ?? '—'}</strong> •{' '}
+            Problem:{' '}
+            <strong className="text-slate-700 dark:text-slate-200">
+              {team.problem_statement
+                ? `${team.problem_statement.code} — ${team.problem_statement.title}`
+                : 'Not selected'}
+            </strong>
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
+          <Edit3 className="h-3.5 w-3.5" />
+          {editing ? 'Cancel Edit' : 'Edit Team'}
+        </Button>
+      </div>
+
+      {editing && (
+        <form
+          onSubmit={handleSave}
+          className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-500/20 dark:bg-indigo-500/5"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Team Name
+              </label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Team Code
+              </label>
+              <Input value={code} onChange={(e) => setCode(e.target.value)} required />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              Problem Statement
+            </label>
+            <Select value={problemId} onChange={(e) => setProblemId(e.target.value)}>
+              <option value="">Not assigned</option>
+              {problems.map((ps) => (
+                <option key={ps.id} value={ps.id}>
+                  {ps.code} — {ps.title}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="submit" size="sm">
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {/* Member list */}
+      <div>
+        <h5 className="mb-3 text-sm font-semibold text-slate-900 dark:text-white">
+          Team Members ({team.member_count})
+        </h5>
+        {team.members.length === 0 ? (
+          <EmptyState
+            icon={<Users className="h-5 w-5" />}
+            title="No team members"
+            description="All members have been removed from this team."
+          />
+        ) : (
+          <div className="space-y-2.5">
+            {team.members.map((member) => (
+              <div
+                key={member.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-xs font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                    {getInitials(member.name)}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {member.name}
+                      </span>
+                      {member.team_role === 'leader' && <Badge variant="indigo">Leader</Badge>}
+                      <Badge variant={member.attendance_status === 'present' ? 'success' : 'default'}>
+                        {member.attendance_status === 'present' ? 'Present' : 'Absent'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {member.roll_no} • {member.college} • {member.email}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmRemove(member)}
+                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                >
+                  <UserMinus className="h-3.5 w-3.5" />
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ID Cards preview with QR */}
+      <div>
+        <h5 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+          <IdCard className="h-4 w-4 text-indigo-500" />
+          Generated Participant ID Cards & QR Passes
+        </h5>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {team.members.map((member) => (
+            <div
+              key={member.id}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-900 to-indigo-950 p-3.5 text-white shadow-sm dark:border-slate-700"
+            >
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-cyan-300">
+                  PixelHacks 2026 Pass
+                </p>
+                <p className="mt-1 truncate text-sm font-bold">{member.name}</p>
+                <p className="truncate text-[11px] text-slate-300">{member.roll_no}</p>
+                <p className="mt-1.5 inline-block rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200">
+                  {team.name} ({team.code})
+                </p>
+                <p className="mt-1 font-mono text-[10px] text-slate-400">{member.qr_code}</p>
+              </div>
+              <QrCodeSvg value={member.qr_code} size={74} className="shrink-0" />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        onClose={() => setConfirmRemove(null)}
+        onConfirm={async () => {
+          if (confirmRemove) {
+            await onRemoveMember(team.id, confirmRemove.id);
+            setConfirmRemove(null);
+          }
+        }}
+        title="Remove Team Member"
+        description={`Remove ${confirmRemove?.name} from team ${team.name}? They will become an unassigned participant.`}
+        confirmLabel="Remove Member"
+      />
+    </div>
+  );
+}
+
+export function TeamsPage() {
+  const { teamId: routeTeamId } = useParams<{ teamId?: string }>();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const [tab, setTab] = useState<'participants' | 'teams'>('participants');
+  const [participants, setParticipants] = useState<ParticipantView[]>([]);
+  const [teams, setTeams] = useState<TeamView[]>([]);
+  const [problems, setProblems] = useState<ProblemStatement[]>([]);
+  const [limits, setLimits] = useState(() => {
+    const s = settingsService.getSettings();
+    return { min: s.min_team_size, max: s.max_team_size };
+  });
+
+  // Filters & search
+  const [search, setSearch] = useState('');
+  const [attendanceFilter, setAttendanceFilter] = useState<'all' | 'present' | 'absent'>('all');
+  const [idCardFilter, setIdCardFilter] = useState<'all' | 'generated' | 'pending'>('all');
+  const [teamFlagFilter, setTeamFlagFilter] = useState<'all' | 'flagged' | 'valid'>('all');
+  const [page, setPage] = useState(1);
+
+  const [drawerTeamId, setDrawerTeamId] = useState<string | null>(null);
+  const [qrPreviewParticipant, setQrPreviewParticipant] = useState<ParticipantView | null>(null);
+
+  const refresh = async () => {
+    const [pList, tList] = await Promise.all([
+      participantsService.listParticipants(),
+      participantsService.listTeams(),
+    ]);
+    setParticipants(pList);
+    setTeams(tList);
+    setProblems(problemsService.list());
+    const s = settingsService.getSettings();
+    setLimits({ min: s.min_team_size, max: s.max_team_size });
+  };
+
+  useEffect(() => {
+    void refresh();
+    const unsub = participantsService.subscribe(() => {
+      void refresh();
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, search, attendanceFilter, idCardFilter, teamFlagFilter]);
+
+  const filteredParticipants = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return participants.filter((p) => {
+      if (attendanceFilter !== 'all' && p.attendance_status !== attendanceFilter) return false;
+      if (idCardFilter !== 'all' && p.id_card_status !== idCardFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.email.toLowerCase().includes(q) ||
+        p.college.toLowerCase().includes(q) ||
+        p.roll_no.toLowerCase().includes(q) ||
+        (p.team_name ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [participants, search, attendanceFilter, idCardFilter]);
+
+  const filteredTeams = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return teams.filter((t) => {
+      if (teamFlagFilter === 'flagged' && t.is_size_valid) return false;
+      if (teamFlagFilter === 'valid' && !t.is_size_valid) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.code.toLowerCase().includes(q) ||
+        (t.leader?.name ?? '').toLowerCase().includes(q) ||
+        (t.problem_statement?.title ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [teams, search, teamFlagFilter]);
+
+  const activeListLength = tab === 'participants' ? filteredParticipants.length : filteredTeams.length;
+  const totalPages = Math.max(1, Math.ceil(activeListLength / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedParticipants = filteredParticipants.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+  const paginatedTeams = filteredTeams.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+
+  const handleSaveTeam = async (
+    teamId: string,
+    patch: { name: string; code: string; problem_statement_id: string | null },
+  ) => {
+    await participantsService.updateTeam(teamId, patch);
+    toast({ title: 'Team updated', description: `Saved changes to ${patch.name}.`, type: 'success' });
+  };
+
+  const handleRemoveMember = async (teamId: string, participantId: string) => {
+    await participantsService.removeTeamMember(teamId, participantId);
+    toast({ title: 'Member removed', description: 'Team roster has been updated.', type: 'info' });
+  };
+
+  // Dedicated detail page view when navigated to /admin/teams/:teamId
+  if (routeTeamId) {
+    const routeTeam = teams.find((t) => t.id === routeTeamId);
+    return (
+      <div className="space-y-4">
+        <Button variant="outline" size="sm" onClick={() => navigate('/admin/teams')}>
+          <ArrowLeft className="h-4 w-4" />
+          Back to Teams
+        </Button>
+        {routeTeam ? (
+          <Card>
+            <CardContent className="p-6">
+              <TeamDetailContent
+                team={routeTeam}
+                problems={problems}
+                minSize={limits.min}
+                maxSize={limits.max}
+                onSaveTeam={handleSaveTeam}
+                onRemoveMember={handleRemoveMember}
+              />
+            </CardContent>
+          </Card>
+        ) : (
+          <EmptyState
+            icon={<Users className="h-6 w-6" />}
+            title="Team not found"
+            description="The requested team does not exist or may have been removed."
+          />
+        )}
+      </div>
+    );
+  }
+
+  const drawerTeam = drawerTeamId ? teams.find((t) => t.id === drawerTeamId) ?? null : null;
+  const flaggedCount = teams.filter((t) => !t.is_size_valid).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Tabs + Export bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setTab('participants')}
+            className={cn(
+              'rounded-lg px-4 py-1.5 text-sm font-medium transition cursor-pointer',
+              tab === 'participants'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white',
+            )}
+          >
+            Participants ({participants.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('teams')}
+            className={cn(
+              'flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium transition cursor-pointer',
+              tab === 'teams'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white',
+            )}
+          >
+            Teams ({teams.length})
+            {flaggedCount > 0 && (
+              <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-500">
+                {flaggedCount} flagged
+              </span>
+            )}
+          </button>
+        </div>
+
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (tab === 'participants') {
+              participantsService.exportParticipantsExcel(filteredParticipants);
+              toast({
+                title: 'Exported Participants',
+                description: `Downloaded ${filteredParticipants.length} rows to Excel.`,
+                type: 'success',
+              });
+            } else {
+              participantsService.exportTeamsExcel(filteredTeams);
+              toast({
+                title: 'Exported Teams',
+                description: `Downloaded ${filteredTeams.length} teams to Excel.`,
+                type: 'success',
+              });
+            }
+          }}
+        >
+          <Download className="h-4 w-4" />
+          Export to Excel
+        </Button>
+      </div>
+
+      {/* Filters card */}
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={
+                tab === 'participants'
+                  ? 'Search by name, email, college, roll no, or team...'
+                  : 'Search by team name, code, leader, or problem...'
+              }
+              className="pl-9"
+            />
+          </div>
+
+          {tab === 'participants' ? (
+            <div className="flex flex-wrap gap-2">
+              <Select
+                value={attendanceFilter}
+                onChange={(e) => setAttendanceFilter(e.target.value as typeof attendanceFilter)}
+                className="w-40"
+              >
+                <option value="all">All Attendance</option>
+                <option value="present">Present</option>
+                <option value="absent">Absent</option>
+              </Select>
+              <Select
+                value={idCardFilter}
+                onChange={(e) => setIdCardFilter(e.target.value as typeof idCardFilter)}
+                className="w-40"
+              >
+                <option value="all">All ID Cards</option>
+                <option value="generated">Generated</option>
+                <option value="pending">Pending</option>
+              </Select>
+            </div>
+          ) : (
+            <Select
+              value={teamFlagFilter}
+              onChange={(e) => setTeamFlagFilter(e.target.value as typeof teamFlagFilter)}
+              className="w-48"
+            >
+              <option value="all">All Team Sizes</option>
+              <option value="flagged">Flagged (&lt; {limits.min} or &gt; {limits.max})</option>
+              <option value="valid">Valid ({limits.min}–{limits.max} members)</option>
+            </Select>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Tables */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle>{tab === 'participants' ? 'Registered Participants' : 'Hackathon Teams'}</CardTitle>
+          <CardDescription>
+            {tab === 'participants'
+              ? 'Click QR icon to preview ID pass or manage team membership.'
+              : `Teams outside ${limits.min}–${limits.max} members are highlighted for organizer review.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {tab === 'participants' ? (
+            paginatedParticipants.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  icon={<Users className="h-5 w-5" />}
+                  title="No matching participants"
+                  description="Try clearing your search or adjusting the attendance/ID filters."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-y border-slate-200 bg-slate-50/70 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                    <tr>
+                      <th className="px-4 py-3">Participant</th>
+                      <th className="px-4 py-3">College & Roll No</th>
+                      <th className="px-4 py-3">Phone</th>
+                      <th className="px-4 py-3">Team</th>
+                      <th className="px-4 py-3">Attendance</th>
+                      <th className="px-4 py-3">ID Card</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {paginatedParticipants.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900 dark:text-white">{p.name}</div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">{p.email}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="text-slate-800 dark:text-slate-200">{p.college}</div>
+                          <div className="font-mono text-xs text-slate-500">{p.roll_no}</div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-600 dark:text-slate-300">
+                          {p.phone}
+                        </td>
+                        <td className="px-4 py-3">
+                          {p.team_name ? (
+                            <button
+                              type="button"
+                              onClick={() => setDrawerTeamId(p.team_id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 cursor-pointer"
+                            >
+                              {p.team_name}
+                              <span className="opacity-70">({p.team_code})</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">Unassigned</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge variant={p.attendance_status === 'present' ? 'success' : 'default'}>
+                            {p.attendance_status === 'present' ? 'Present' : 'Absent'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setQrPreviewParticipant(p)}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
+                          >
+                            <Badge variant={p.id_card_status === 'generated' ? 'indigo' : 'warning'}>
+                              {p.id_card_status}
+                            </Badge>
+                            <IdCard className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : paginatedTeams.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<Users className="h-5 w-5" />}
+                title="No matching teams"
+                description="No teams matched your current filter."
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-y border-slate-200 bg-slate-50/70 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3">Team Name</th>
+                    <th className="px-4 py-3">Code</th>
+                    <th className="px-4 py-3">Leader</th>
+                    <th className="px-4 py-3">Members</th>
+                    <th className="px-4 py-3">Problem Statement</th>
+                    <th className="px-4 py-3">Submission</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paginatedTeams.map((team) => (
+                    <tr
+                      key={team.id}
+                      className={cn(
+                        'hover:bg-slate-50/70 dark:hover:bg-slate-800/40',
+                        !team.is_size_valid && 'bg-amber-50/40 dark:bg-amber-500/5',
+                      )}
+                    >
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                        {team.name}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                        {team.code}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                        {team.leader?.name ?? '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold tabular-nums">{team.member_count}</span>
+                          {!team.is_size_valid ? (
+                            <Badge variant="warning">
+                              <AlertTriangle className="h-3 w-3" />
+                              {team.member_count < limits.min ? `< ${limits.min}` : `> ${limits.max}`}
+                            </Badge>
+                          ) : (
+                            <Badge variant="success">Valid</Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        {team.problem_statement ? (
+                          <span>
+                            <strong className="text-indigo-600 dark:text-indigo-400">
+                              {team.problem_statement.code}
+                            </strong>{' '}
+                            {team.problem_statement.title}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Not selected</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={team.submission_status === 'submitted' ? 'success' : 'warning'}>
+                          {team.submission_status}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDrawerTeamId(team.id)}
+                          >
+                            Quick View
+                          </Button>
+                          <Link
+                            to={`/admin/teams/${team.id}`}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+                            title="Open detail page"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Pagination */}
+          {activeListLength > 0 && (
+            <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <span>
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                {Math.min(currentPage * PAGE_SIZE, activeListLength)} of {activeListLength}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Prev
+                </Button>
+                <span className="px-2 font-medium">
+                  Page {currentPage} / {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Team Detail Drawer */}
+      <Drawer
+        open={Boolean(drawerTeam)}
+        onClose={() => setDrawerTeamId(null)}
+        title={drawerTeam ? `${drawerTeam.name} (${drawerTeam.code})` : 'Team Details'}
+        subtitle={
+          drawerTeam
+            ? `Created ${formatDateTime(drawerTeam.created_at)} • ${drawerTeam.member_count} members`
+            : undefined
+        }
+      >
+        {drawerTeam && (
+          <TeamDetailContent
+            team={drawerTeam}
+            problems={problems}
+            minSize={limits.min}
+            maxSize={limits.max}
+            onSaveTeam={handleSaveTeam}
+            onRemoveMember={handleRemoveMember}
+          />
+        )}
+      </Drawer>
+
+      {/* Single Participant ID Card QR Preview Dialog */}
+      <Dialog
+        open={Boolean(qrPreviewParticipant)}
+        onClose={() => setQrPreviewParticipant(null)}
+        title="Participant ID Card Preview"
+        maxWidthClass="max-w-sm"
+      >
+        {qrPreviewParticipant && (
+          <div className="flex flex-col items-center rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950 p-6 text-center text-white">
+            <span className="text-[10px] font-semibold uppercase tracking-widest text-cyan-300">
+              PixelHacks 2026 • Official Pass
+            </span>
+            <h4 className="mt-2 font-display text-lg font-bold">{qrPreviewParticipant.name}</h4>
+            <p className="text-xs text-slate-300">{qrPreviewParticipant.college}</p>
+            <p className="mt-0.5 font-mono text-xs text-indigo-300">
+              {qrPreviewParticipant.roll_no}
+            </p>
+            <div className="my-4 rounded-2xl bg-white p-2.5">
+              <QrCodeSvg value={qrPreviewParticipant.qr_code} size={150} />
+            </div>
+            <p className="font-mono text-xs text-slate-300">{qrPreviewParticipant.qr_code}</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Team: {qrPreviewParticipant.team_name ?? 'Unassigned'}
+            </p>
+          </div>
+        )}
+      </Dialog>
+    </div>
+  );
+}
