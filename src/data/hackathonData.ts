@@ -1,3 +1,5 @@
+import type { HackerApplication } from '../types/auth';
+
 export interface Track {
   id: string;
   title: string;
@@ -135,3 +137,31 @@ export const FAQS: FaqItem[] = [
       'All project code and designs must be created during the 48-hour hacking window. You are welcome to brainstorm ideas and review public APIs beforehand.',
   },
 ];
+
+export const INITIAL_APPLICATIONS: HackerApplication[] = [
+  {
+    id: 'app-101',
+    name: 'Maya Lin',
+    email: 'maya.lin@stanford.edu',
+    trackId: 'ai-agents',
+    status: 'approved',
+    submittedAt: 'Oct 1, 2026',
+  },
+  {
+    id: 'app-102',
+    name: 'Jordan Patel',
+    email: 'jpatel@mit.edu',
+    trackId: 'climate-tech',
+    status: 'pending',
+    submittedAt: 'Oct 2, 2026',
+  },
+  {
+    id: 'app-103',
+    name: 'Elena Gomez',
+    email: 'elena.g@berkeley.edu',
+    trackId: 'fintech-web3',
+    status: 'waitlisted',
+    submittedAt: 'Oct 3, 2026',
+  },
+];
+

@@ -1,8 +1,12 @@
-import { Code2, Menu, X } from 'lucide-react';
+import { Code2, LogIn, LogOut, Menu, ShieldCheck, User, X } from 'lucide-react';
 import { useState } from 'react';
 import { EVENT_INFO } from '../data/hackathonData';
+import type { AuthSession } from '../types/auth';
 
 interface NavbarProps {
+  session: AuthSession | null;
+  onOpenLogin: () => void;
+  onLogout: () => void;
   onOpenRegister: () => void;
 }
 
@@ -12,8 +16,9 @@ const NAV_LINKS = [
   { label: 'Prizes & FAQ', href: '#faq' },
 ];
 
-export function Navbar({ onOpenRegister }: NavbarProps) {
+export function Navbar({ session, onOpenLogin, onLogout, onOpenRegister }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const isAdmin = session?.role === 'admin';
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md">
@@ -25,7 +30,7 @@ export function Navbar({ onOpenRegister }: NavbarProps) {
           <span className="text-lg">{EVENT_INFO.name}</span>
         </a>
 
-        <nav className="hidden items-center gap-8 md:flex">
+        <nav className="hidden items-center gap-6 md:flex">
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
@@ -35,13 +40,54 @@ export function Navbar({ onOpenRegister }: NavbarProps) {
               {link.label}
             </a>
           ))}
-          <button
-            type="button"
-            onClick={onOpenRegister}
-            className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 cursor-pointer"
-          >
-            Apply Now
-          </button>
+
+          <div className="flex items-center gap-3 border-l border-slate-800 pl-6">
+            {session ? (
+              <>
+                <a
+                  href="#portal"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                    isAdmin
+                      ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
+                      : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+                  }`}
+                >
+                  {isAdmin ? (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  ) : (
+                    <User className="h-3.5 w-3.5" />
+                  )}
+                  <span>{isAdmin ? 'Admin' : 'User'}: {session.name}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label="Log out"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Log Out
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/70 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-cyan-400/60 hover:text-white cursor-pointer"
+              >
+                <LogIn className="h-4 w-4 text-cyan-400" />
+                Log In
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenRegister}
+              className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 cursor-pointer"
+            >
+              Apply Now
+            </button>
+          </div>
         </nav>
 
         <button
@@ -67,6 +113,48 @@ export function Navbar({ onOpenRegister }: NavbarProps) {
                 {link.label}
               </a>
             ))}
+
+            {session ? (
+              <>
+                <a
+                  href="#portal"
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-semibold text-cyan-300"
+                >
+                  {isAdmin ? (
+                    <ShieldCheck className="h-4 w-4 text-violet-300" />
+                  ) : (
+                    <User className="h-4 w-4 text-cyan-300" />
+                  )}
+                  <span>
+                    Signed in as {isAdmin ? 'Admin' : 'User'} ({session.name})
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onLogout();
+                  }}
+                  className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-medium text-slate-200 hover:border-slate-500"
+                >
+                  Log Out
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenLogin();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 hover:border-cyan-400/60"
+              >
+                <LogIn className="h-4 w-4 text-cyan-400" />
+                Log In
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {

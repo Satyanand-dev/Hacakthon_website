@@ -5,9 +5,10 @@ import { EVENT_INFO, TRACKS } from '../data/hackathonData';
 interface RegisterModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSubmitApplication?: (data: { name: string; email: string; trackId: string }) => void;
 }
 
-export function RegisterModal({ isOpen, onClose }: RegisterModalProps) {
+export function RegisterModal({ isOpen, onClose, onSubmitApplication }: RegisterModalProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [track, setTrack] = useState(TRACKS[0].id);
@@ -18,6 +19,11 @@ export function RegisterModal({ isOpen, onClose }: RegisterModalProps) {
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!name.trim() || !email.trim()) return;
+    onSubmitApplication?.({
+      name: name.trim(),
+      email: email.trim(),
+      trackId: track,
+    });
     setSubmitted(true);
   };
 
