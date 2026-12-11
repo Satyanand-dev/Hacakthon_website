@@ -1,4 +1,4 @@
-import type { HackerApplication } from '../types/auth';
+import type { HackerApplication, ProblemStatement, TeamDetails } from '../types/auth';
 
 export interface Track {
   id: string;
@@ -26,6 +26,9 @@ export interface FaqItem {
   question: string;
   answer: string;
 }
+
+export const MIN_TEAM_SIZE = 4;
+export const MAX_TEAM_SIZE = 6;
 
 export const EVENT_INFO = {
   name: 'HackSphere 2026',
@@ -124,7 +127,7 @@ export const FAQS: FaqItem[] = [
   {
     question: 'How big can teams be, and what if I do not have one?',
     answer:
-      'Teams can have 1 to 4 members. Do not worry if you apply solo—we host a dedicated team-matching mixer on Friday night and on Discord before kickoff.',
+      'Teams must have 4 to 6 members. Do not worry if you apply solo—you can send join requests to existing teams or create your own team and invite registered hackers.',
   },
   {
     question: 'Does it cost anything to attend?',
@@ -143,6 +146,10 @@ export const INITIAL_APPLICATIONS: HackerApplication[] = [
     id: 'app-101',
     name: 'Maya Lin',
     email: 'maya.lin@stanford.edu',
+    branch: 'CSE',
+    section: 'A',
+    rollNo: '22CS104',
+    mobileNumber: '9876501010',
     trackId: 'ai-agents',
     status: 'approved',
     submittedAt: 'Oct 1, 2026',
@@ -151,6 +158,10 @@ export const INITIAL_APPLICATIONS: HackerApplication[] = [
     id: 'app-102',
     name: 'Jordan Patel',
     email: 'jpatel@mit.edu',
+    branch: 'ECE',
+    section: 'B',
+    rollNo: '22EC042',
+    mobileNumber: '9876502020',
     trackId: 'climate-tech',
     status: 'pending',
     submittedAt: 'Oct 2, 2026',
@@ -159,9 +170,219 @@ export const INITIAL_APPLICATIONS: HackerApplication[] = [
     id: 'app-103',
     name: 'Elena Gomez',
     email: 'elena.g@berkeley.edu',
+    branch: 'IT',
+    section: 'A',
+    rollNo: '22IT019',
+    mobileNumber: '9876503030',
     trackId: 'fintech-web3',
     status: 'waitlisted',
     submittedAt: 'Oct 3, 2026',
+  },
+  {
+    id: 'app-104',
+    name: 'Rohan Verma',
+    email: 'rohan.verma@college.edu',
+    branch: 'CSE',
+    section: 'A',
+    rollNo: '22CS118',
+    mobileNumber: '9876504040',
+    trackId: 'ai-agents',
+    status: 'approved',
+    submittedAt: 'Oct 4, 2026',
+  },
+  {
+    id: 'app-105',
+    name: 'Priya Sharma',
+    email: 'priya.sharma@college.edu',
+    branch: 'CSE',
+    section: 'B',
+    rollNo: '22CS088',
+    mobileNumber: '9876505050',
+    trackId: 'social-impact',
+    status: 'approved',
+    submittedAt: 'Oct 4, 2026',
+  },
+  {
+    id: 'app-106',
+    name: 'Ananya Reddy',
+    email: 'ananya@college.edu',
+    branch: 'CSE',
+    section: 'A',
+    rollNo: '22CS201',
+    mobileNumber: '9876511111',
+    status: 'approved',
+    submittedAt: 'Oct 5, 2026',
+  },
+  {
+    id: 'app-107',
+    name: 'Kiran Kumar',
+    email: 'kiran@college.edu',
+    branch: 'CSE',
+    section: 'A',
+    rollNo: '22CS202',
+    mobileNumber: '9876522222',
+    status: 'approved',
+    submittedAt: 'Oct 5, 2026',
+  },
+  {
+    id: 'app-108',
+    name: 'Vikram Singh',
+    email: 'vikram@college.edu',
+    branch: 'ECE',
+    section: 'A',
+    rollNo: '22EC203',
+    mobileNumber: '9876533333',
+    status: 'approved',
+    submittedAt: 'Oct 5, 2026',
+  },
+  {
+    id: 'app-109',
+    name: 'Sneha Nair',
+    email: 'sneha@college.edu',
+    branch: 'IT',
+    section: 'B',
+    rollNo: '22IT204',
+    mobileNumber: '9876544444',
+    status: 'approved',
+    submittedAt: 'Oct 5, 2026',
+  },
+];
+
+export const INITIAL_TEAMS: TeamDetails[] = [
+  {
+    teamName: 'ByteBuilders',
+    teamCode: 'HS-1042',
+    leadEmail: 'maya.lin@stanford.edu',
+    isFormed: true,
+    problemStatementId: 'ps-01',
+    members: [
+      {
+        id: 'mem-101',
+        name: 'Maya Lin',
+        email: 'maya.lin@stanford.edu',
+        rollNo: '22CS104',
+        branchSection: 'CSE - Sec A',
+        role: 'Team Lead',
+      },
+      {
+        id: 'mem-102',
+        name: 'Rohan Verma',
+        email: 'rohan.verma@college.edu',
+        rollNo: '22CS118',
+        branchSection: 'CSE - Sec A',
+        role: 'Backend',
+      },
+    ],
+  },
+  {
+    teamName: 'EcoPulse',
+    teamCode: 'HS-2088',
+    leadEmail: 'jpatel@mit.edu',
+    isFormed: true,
+    members: [
+      {
+        id: 'mem-201',
+        name: 'Jordan Patel',
+        email: 'jpatel@mit.edu',
+        rollNo: '22EC042',
+        branchSection: 'ECE - Sec B',
+        role: 'Team Lead',
+      },
+    ],
+  },
+  {
+    teamName: 'QuantumCrew',
+    teamCode: 'HS-3150',
+    leadEmail: 'elena.g@berkeley.edu',
+    isFormed: true,
+    problemStatementId: 'ps-03',
+    members: [
+      {
+        id: 'mem-301',
+        name: 'Elena Gomez',
+        email: 'elena.g@berkeley.edu',
+        rollNo: '22IT019',
+        branchSection: 'IT - Sec A',
+        role: 'Team Lead',
+      },
+      {
+        id: 'mem-302',
+        name: 'Priya Sharma',
+        email: 'priya.sharma@college.edu',
+        rollNo: '22CS088',
+        branchSection: 'CSE - Sec B',
+        role: 'UI / UX',
+      },
+    ],
+  },
+];
+
+export const PROBLEM_STATEMENTS: ProblemStatement[] = [
+  {
+    id: 'ps-01',
+    code: 'PS-01',
+    title: 'Autonomous Campus Helpdesk & Routing Agent',
+    domain: 'AI & Automation',
+    difficulty: 'Intermediate',
+    description:
+      'Build an AI assistant that triages student queries across academics, hostel maintenance, and exam schedules, routing unresolved tickets to the right department with context.',
+    deliverable: 'Web chat interface + ticket routing dashboard with live escalation logs.',
+    maxTeams: 3,
+  },
+  {
+    id: 'ps-02',
+    code: 'PS-02',
+    title: 'Smart Microgrid Energy Load Predictor',
+    domain: 'Sustainability',
+    difficulty: 'Advanced',
+    description:
+      'Create a forecasting and anomaly-detection dashboard that predicts peak power demand across campus labs and optimizes solar + battery usage schedules.',
+    deliverable: 'Interactive load forecast visualizer with automated peak-shaving alerts.',
+    maxTeams: 3,
+  },
+  {
+    id: 'ps-03',
+    code: 'PS-03',
+    title: 'Real-Time UPI & Micro-Payment Scam Detector',
+    domain: 'FinTech & Security',
+    difficulty: 'Intermediate',
+    description:
+      'Design a lightweight risk-scoring system that detects spoofed QR codes, phishing payment links, and suspicious transaction patterns before users confirm payment.',
+    deliverable: 'Verification portal/browser tool with risk score breakdown.',
+    maxTeams: 2,
+  },
+  {
+    id: 'ps-04',
+    code: 'PS-04',
+    title: 'Multilingual Voice Triage for Rural Clinics',
+    domain: 'Health & Accessibility',
+    difficulty: 'Advanced',
+    description:
+      'Build an accessible voice-first symptom intake tool that captures patient complaints in regional languages and generates structured summaries for doctors.',
+    deliverable: 'Voice/text intake app with structured clinical summary view.',
+    maxTeams: 3,
+  },
+  {
+    id: 'ps-05',
+    code: 'PS-05',
+    title: 'Zero-Trust Student Credential & Certificate Verifier',
+    domain: 'FinTech & Security',
+    difficulty: 'Beginner',
+    description:
+      'Develop a tamper-evident verification system allowing recruiters and clubs to instantly verify hackathons, internships, and academic certificates via QR or ID.',
+    deliverable: 'Issuer portal + public instant verification page.',
+    maxTeams: 3,
+  },
+  {
+    id: 'ps-06',
+    code: 'PS-06',
+    title: 'Adaptive Peer Study & Lab Skill Matcher',
+    domain: 'AI & Automation',
+    difficulty: 'Beginner',
+    description:
+      'Create a skill-gap analyzer that pairs students with complementary strengths for lab projects and generates personalized 7-day practice roadmaps.',
+    deliverable: 'Skill assessment UI + peer matching & roadmap tracker.',
+    maxTeams: 3,
   },
 ];
 

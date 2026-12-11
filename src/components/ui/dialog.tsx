@@ -42,22 +42,22 @@ export function Dialog({
     >
       <div
         className={cn(
-          'relative max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900',
+          'relative max-h-[90vh] w-full overflow-y-auto rounded-2xl border border-[#333] bg-[#121212] p-6 shadow-2xl',
           maxWidthClass,
         )}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{title}</h3>
+            <h3 className="text-lg font-semibold text-white">{title}</h3>
             {description && (
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{description}</p>
+              <p className="mt-1 text-xs text-[#888]">{description}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+            className="rounded-lg p-1.5 text-[#888] transition hover:bg-[#1a1a1a] hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -96,13 +96,13 @@ export function ConfirmDialog({
           className={cn(
             'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
             variant === 'danger'
-              ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400'
-              : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400',
+              ? 'border border-rose-500/30 bg-rose-500/15 text-rose-300'
+              : 'border border-[#333] bg-[#1a1a1a] text-[#ededed]',
           )}
         >
           <AlertTriangle className="h-5 w-5" />
         </div>
-        <p className="text-sm text-slate-600 dark:text-slate-300">{description}</p>
+        <p className="text-sm text-[#ccc]">{description}</p>
       </div>
       <div className="mt-6 flex justify-end gap-2.5">
         <Button variant="outline" onClick={onClose} disabled={loading}>

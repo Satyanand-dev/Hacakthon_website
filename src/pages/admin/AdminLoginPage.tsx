@@ -1,15 +1,15 @@
-import { Lock, Mail, Moon, ShieldCheck, Sun, Zap } from 'lucide-react';
+import { Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { Button, Card, CardContent, Input } from '../../components/ui/primitives';
 import { useToast } from '../../components/ui/toast';
 import { useAdminAuth } from '../../contexts/AdminAuthContext';
-import { useTheme } from '../../contexts/ThemeContext';
 import { isSupabaseConfigured } from '../../lib/supabase';
 
 export function AdminLoginPage() {
   const { admin, signIn } = useAdminAuth();
-  const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -47,41 +47,35 @@ export function AdminLoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12 dark:bg-slate-950">
-      <button
-        type="button"
-        onClick={toggleTheme}
-        aria-label="Toggle theme"
-        className="absolute right-6 top-6 flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
-      >
-        {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-      </button>
+    <div className="admin-themed-shell relative flex min-h-screen items-center justify-center overflow-hidden bg-black px-4 py-12 text-white">
+      <DotMatrixBackground />
+      <ThemeToggle compact className="absolute right-6 top-6 z-10" />
 
-      <div className="w-full max-w-md space-y-6">
+      <div className="relative z-[2] w-full max-w-md space-y-6">
         <div className="text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white shadow-lg shadow-indigo-500/25">
-            <Zap className="h-6 w-6" />
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border border-[#333] bg-[#111] text-sm font-bold text-white">
+            HS
           </div>
-          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            PixelHacks Admin Login
+          <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-white">
+            HackSphere Admin Login
           </h1>
-          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-            Sign in with your organizer credentials to manage the 6-hour hackathon.
+          <p className="mt-1.5 text-sm text-[#888]">
+            Sign in with your organizer credentials to manage the hackathon.
           </p>
         </div>
 
-        <Card>
+        <Card className="bg-[#121212]">
           <CardContent className="p-6">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label
                   htmlFor="admin-email"
-                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-xs font-medium text-[#aaa]"
                 >
                   Admin Email
                 </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#666]" />
                   <Input
                     id="admin-email"
                     type="email"
@@ -97,12 +91,12 @@ export function AdminLoginPage() {
               <div>
                 <label
                   htmlFor="admin-password"
-                  className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  className="mb-1.5 block text-xs font-medium text-[#aaa]"
                 >
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#666]" />
                   <Input
                     id="admin-password"
                     type="password"

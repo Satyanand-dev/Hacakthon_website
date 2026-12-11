@@ -18,17 +18,17 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 shadow-sm',
+    'bg-[#ededed] text-black hover:bg-white shadow-sm font-semibold',
   secondary:
-    'bg-slate-100 text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700',
+    'border border-[#333] bg-[#121212] text-[#ededed] hover:border-[#666] hover:bg-[#1a1a1a]',
   outline:
-    'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800',
+    'border border-[#333] bg-black text-[#ccc] hover:border-[#666] hover:text-white',
   ghost:
-    'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
+    'text-[#aaa] hover:bg-[#1a1a1a] hover:text-white',
   danger:
-    'bg-rose-600 text-white hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500 shadow-sm',
+    'border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25',
   success:
-    'bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 shadow-sm',
+    'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25',
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -63,7 +63,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        'rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900/90',
+        'rounded-xl border border-[#222] bg-black shadow-xs',
         className,
       )}
       {...props}
@@ -78,14 +78,14 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold tracking-tight text-slate-900 dark:text-white', className)}
+      className={cn('text-base font-semibold tracking-tight text-white', className)}
       {...props}
     />
   );
 }
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-xs text-slate-500 dark:text-slate-400', className)} {...props} />;
+  return <p className={cn('text-xs text-[#888]', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -95,12 +95,12 @@ export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivEleme
 type BadgeVariant = 'default' | 'indigo' | 'success' | 'warning' | 'danger' | 'outline';
 
 const BADGE_VARIANTS: Record<BadgeVariant, string> = {
-  default: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  indigo: 'bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-600/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-400/25',
-  success: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25',
-  warning: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25',
-  danger: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25',
-  outline: 'border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300',
+  default: 'border border-[#333] bg-[#121212] text-[#ccc]',
+  indigo: 'border border-[#333] bg-[#1a1a1a] text-[#ededed]',
+  success: 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+  warning: 'border border-amber-500/30 bg-amber-500/15 text-amber-300',
+  danger: 'border border-rose-500/30 bg-rose-500/15 text-rose-300',
+  outline: 'border border-[#333] bg-black text-[#aaa]',
 };
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -124,7 +124,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        'flex h-9 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500',
+        'flex h-9 w-full rounded-md border border-[#333] bg-black px-3 py-1.5 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
@@ -136,7 +136,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        'flex min-h-[90px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500',
+        'flex min-h-[90px] w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
@@ -148,7 +148,7 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   return (
     <select
       className={cn(
-        'flex h-9 w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100',
+        'flex h-9 w-full rounded-md border border-[#333] bg-black px-3 py-1.5 text-sm text-white focus:border-[#777] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
@@ -177,8 +177,8 @@ export function Switch({ checked, onCheckedChange, disabled, id, ariaLabel }: Sw
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer',
-        checked ? 'bg-indigo-600 dark:bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700',
+        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-[#333] transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer',
+        checked ? 'bg-emerald-400' : 'bg-[#222]',
       )}
     >
       <span
@@ -206,13 +206,13 @@ export function Progress({
   return (
     <div
       className={cn(
-        'h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800',
+        'h-2 w-full overflow-hidden rounded-full bg-[#222]',
         className,
       )}
     >
       <div
         className={cn(
-          'h-full rounded-full bg-indigo-600 transition-all duration-300 dark:bg-indigo-500',
+          'h-full rounded-full bg-emerald-400 transition-all duration-300',
           barClassName,
         )}
         style={{ width: `${pct}%` }}
@@ -225,7 +225,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        'animate-pulse rounded-xl bg-slate-200/70 dark:bg-slate-800/80',
+        'animate-pulse rounded-xl bg-[#1a1a1a]',
         className,
       )}
     />
@@ -244,12 +244,12 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 px-6 py-12 text-center dark:border-slate-800 dark:bg-slate-900/40">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#333] bg-[#0a0a0a] px-6 py-12 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-[#333] bg-[#121212] text-[#ededed]">
         {icon}
       </div>
-      <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{title}</h4>
-      <p className="mt-1 max-w-sm text-xs text-slate-500 dark:text-slate-400">{description}</p>
+      <h4 className="text-sm font-semibold text-white">{title}</h4>
+      <p className="mt-1 max-w-sm text-xs text-[#888]">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

@@ -25,20 +25,17 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const TOAST_STYLES: Record<ToastType, string> = {
-  success:
-    'border-emerald-200 bg-white text-slate-900 dark:border-emerald-500/30 dark:bg-slate-900 dark:text-white',
-  error:
-    'border-rose-200 bg-white text-slate-900 dark:border-rose-500/30 dark:bg-slate-900 dark:text-white',
-  warning:
-    'border-amber-200 bg-white text-slate-900 dark:border-amber-500/30 dark:bg-slate-900 dark:text-white',
-  info: 'border-indigo-200 bg-white text-slate-900 dark:border-indigo-500/30 dark:bg-slate-900 dark:text-white',
+  success: 'border-emerald-500/30 bg-[#121212] text-white',
+  error: 'border-rose-500/30 bg-[#121212] text-white',
+  warning: 'border-amber-500/30 bg-[#121212] text-white',
+  info: 'border-[#333] bg-[#121212] text-white',
 };
 
 const TOAST_ICONS: Record<ToastType, ReactNode> = {
-  success: <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />,
-  error: <XCircle className="h-4 w-4 text-rose-500 shrink-0" />,
-  warning: <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />,
-  info: <Info className="h-4 w-4 text-indigo-500 shrink-0" />,
+  success: <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />,
+  error: <XCircle className="h-4 w-4 text-rose-400 shrink-0" />,
+  warning: <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />,
+  info: <Info className="h-4 w-4 text-[#ededed] shrink-0" />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -80,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div className="flex-1 text-sm">
               <p className="font-semibold leading-snug">{item.title}</p>
               {item.description && (
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                <p className="mt-0.5 text-xs text-[#888]">
                   {item.description}
                 </p>
               )}
@@ -89,7 +86,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              className="rounded p-0.5 text-[#888] hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

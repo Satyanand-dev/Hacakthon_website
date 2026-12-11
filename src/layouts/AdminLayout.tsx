@@ -10,19 +10,16 @@ import {
   LogOut,
   Mail,
   Menu,
-  Moon,
   QrCode,
   Settings,
-  Sun,
   Users,
   X,
-  Zap,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useToast } from '../components/ui/toast';
 import { useAdminAuth } from '../contexts/AdminAuthContext';
-import { useTheme } from '../contexts/ThemeContext';
 import { useHackathonTimer } from '../contexts/TimerContext';
 import { cn, formatDurationHMS, getInitials } from '../lib/utils';
 
@@ -54,7 +51,6 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function AdminLayout() {
   const { admin, signOut } = useAdminAuth();
-  const { theme, toggleTheme } = useTheme();
   const { timerState, remainingSeconds } = useHackathonTimer();
   const { toast } = useToast();
   const location = useLocation();
@@ -101,24 +97,24 @@ export function AdminLayout() {
   const timerStatusColor =
     timerState.status === 'running'
       ? remainingSeconds <= 900
-        ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
-        : 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+        ? 'border-rose-500/30 bg-rose-500/15 text-rose-300'
+        : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
       : timerState.status === 'paused'
-        ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
-        : 'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300';
+        ? 'border-amber-500/30 bg-amber-500/15 text-amber-300'
+        : 'border-[#333] bg-[#121212] text-[#ccc]';
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
+      <div className="flex h-16 items-center justify-between border-b border-[#222] px-5">
         <Link to="/admin/dashboard" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white shadow-sm">
-            <Zap className="h-5 w-5" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#333] bg-[#111] text-xs font-bold text-white">
+            HS
           </span>
           <div>
-            <span className="block font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">
-              PixelHacks
+            <span className="block font-display text-base font-bold tracking-tight text-white">
+              HackSphere
             </span>
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#888]">
               Admin Console
             </span>
           </div>
@@ -127,7 +123,7 @@ export function AdminLayout() {
           type="button"
           onClick={() => setMobileOpen(false)}
           aria-label="Close navigation"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden dark:hover:bg-slate-800"
+          className="rounded-lg p-1.5 text-[#888] hover:bg-[#1a1a1a] hover:text-white lg:hidden cursor-pointer"
         >
           <X className="h-5 w-5" />
         </button>
@@ -142,10 +138,10 @@ export function AdminLayout() {
               to={item.path}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+                  'flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors',
                   isActive
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
+                    ? 'bg-[#ededed] font-semibold text-black'
+                    : 'text-[#aaa] hover:bg-[#1a1a1a] hover:text-white',
                 )
               }
             >
@@ -156,10 +152,10 @@ export function AdminLayout() {
         })}
       </nav>
 
-      <div className="border-t border-slate-200 p-4 dark:border-slate-800">
+      <div className="border-t border-[#222] p-4">
         <Link
           to="/"
-          className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-400 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
+          className="flex items-center justify-between rounded-md border border-[#333] bg-black px-3 py-2 text-xs font-medium text-[#aaa] transition hover:border-[#666] hover:text-white"
         >
           <span className="flex items-center gap-2">
             <FileCode2 className="h-3.5 w-3.5" />
@@ -172,21 +168,21 @@ export function AdminLayout() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="admin-themed-shell min-h-screen bg-[#121212] text-white">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-900">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-[#222] bg-[#0a0a0a] lg:block">
         <SidebarContent />
       </aside>
 
       {/* Mobile drawer sidebar */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-slate-950/60 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-50 flex bg-black/80 backdrop-blur-xs lg:hidden"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileOpen(false);
           }}
         >
-          <aside className="h-full w-72 border-r border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <aside className="h-full w-72 border-r border-[#222] bg-[#0a0a0a] shadow-2xl">
             <SidebarContent />
           </aside>
         </div>
@@ -195,13 +191,13 @@ export function AdminLayout() {
       {/* Main wrapper */}
       <div className="flex min-h-screen flex-col lg:pl-64">
         {/* Top bar */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/85 px-4 backdrop-blur-md sm:px-6 dark:border-slate-800 dark:bg-slate-900/85">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[#222] bg-[#0a0a0a]/95 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open sidebar menu"
-              className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="rounded-md border border-[#333] bg-black p-2 text-[#ccc] hover:border-[#666] hover:text-white lg:hidden cursor-pointer"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -209,17 +205,17 @@ export function AdminLayout() {
               {breadcrumbs && (
                 <nav
                   aria-label="Breadcrumb"
-                  className="mb-0.5 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400"
+                  className="mb-0.5 flex items-center gap-1 text-[11px] text-[#888]"
                 >
                   {breadcrumbs.map((crumb, idx) => (
                     <span key={crumb.label} className="flex items-center gap-1">
                       {idx > 0 && <ChevronRight className="h-3 w-3" />}
                       {crumb.to ? (
-                        <Link to={crumb.to} className="hover:text-indigo-600 dark:hover:text-indigo-400">
+                        <Link to={crumb.to} className="hover:text-white">
                           {crumb.label}
                         </Link>
                       ) : (
-                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                        <span className="font-medium text-[#ccc]">
                           {crumb.label}
                         </span>
                       )}
@@ -227,7 +223,7 @@ export function AdminLayout() {
                   ))}
                 </nav>
               )}
-              <h1 className="truncate font-display text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-white">
+              <h1 className="truncate font-display text-lg font-bold tracking-tight text-white sm:text-xl">
                 {pageTitle}
               </h1>
             </div>
@@ -247,10 +243,10 @@ export function AdminLayout() {
                 className={cn(
                   'h-2 w-2 rounded-full',
                   timerState.status === 'running'
-                    ? 'animate-pulse bg-emerald-500'
+                    ? 'animate-pulse bg-emerald-400'
                     : timerState.status === 'paused'
-                      ? 'bg-amber-500'
-                      : 'bg-slate-400',
+                      ? 'bg-amber-400'
+                      : 'bg-[#666]',
                 )}
               />
               <Clock className="hidden h-3.5 w-3.5 sm:block" />
@@ -260,38 +256,31 @@ export function AdminLayout() {
               </span>
             </Link>
 
-            {/* Light / Dark toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
+            {/* Light / Dark toggle matching User Dashboard */}
+            <ThemeToggle compact />
 
             {/* Admin avatar + logout dropdown */}
             <div className="relative" ref={dropdownRef}>
               <button
                 type="button"
                 onClick={() => setDropdownOpen((o) => !o)}
-                className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1 pr-2.5 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+                className="flex items-center gap-2 rounded-full border border-[#333] bg-[#121212] p-1 pr-2.5 transition hover:border-[#666] cursor-pointer"
               >
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[#333] bg-black text-xs font-bold text-white">
                   {getInitials(admin?.name ?? 'Admin')}
                 </span>
-                <span className="hidden max-w-[120px] truncate text-xs font-medium text-slate-700 sm:block dark:text-slate-200">
+                <span className="hidden max-w-[120px] truncate text-xs font-medium text-white sm:block">
                   {admin?.name ?? 'Admin'}
                 </span>
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-                  <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-[#333] bg-[#121212] p-2 shadow-2xl">
+                  <div className="border-b border-[#222] px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-white">
                       {admin?.name}
                     </p>
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    <p className="truncate text-xs text-[#888]">
                       {admin?.email}
                     </p>
                   </div>
@@ -299,7 +288,7 @@ export function AdminLayout() {
                     <Link
                       to="/admin/settings"
                       onClick={() => setDropdownOpen(false)}
-                      className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                      className="flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium text-[#ccc] hover:bg-[#1a1a1a] hover:text-white"
                     >
                       <Settings className="h-3.5 w-3.5" />
                       Admin Settings
@@ -307,7 +296,7 @@ export function AdminLayout() {
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10 cursor-pointer"
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Sign Out
