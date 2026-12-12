@@ -1,8 +1,6 @@
 import { X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { AvatarPickerModal } from '@/components/ui/AvatarPickerModal';
 import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
-import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useAvatar } from '@/context/AvatarContext';
 import { getAvatarsByGender } from '@/data/avatars';
@@ -28,12 +26,12 @@ export function RegisterModal({
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(
     () => getAvatarsByGender('male')[0].id,
   );
-  const [isAvatarPopupOpen, setIsAvatarPopupOpen] = useState(false);
   const [rollNo, setRollNo] = useState('');
   const [branch, setBranch] = useState('');
   const [section, setSection] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   if (!isOpen) return null;
 
@@ -49,12 +47,12 @@ export function RegisterModal({
     setName('');
     setGender('male');
     setSelectedAvatarId(getAvatarsByGender('male')[0].id);
-    setIsAvatarPopupOpen(false);
     setRollNo('');
     setBranch('');
     setSection('');
     setMobileNumber('');
     setEmail('');
+    setPassword('');
     onClose();
   };
 
@@ -66,7 +64,8 @@ export function RegisterModal({
       !branch.trim() ||
       !section.trim() ||
       !mobileNumber.trim() ||
-      !email.trim()
+      !email.trim() ||
+      password.length < 6
     ) {
       return;
     }
@@ -83,6 +82,7 @@ export function RegisterModal({
       section: section.trim(),
       mobileNumber: mobileNumber.trim(),
       email: trimmedEmail,
+      password,
     });
     handleResetAndClose();
   };
@@ -148,35 +148,6 @@ export function RegisterModal({
                 );
               })}
             </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-[#222] bg-black px-3 py-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ProfileAvatar
-                avatarId={selectedAvatarId}
-                name={
-                  getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                  'Profile Pic'
-                }
-                size="sm"
-              />
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#888]">
-                  Profile Pic
-                </p>
-                <p className="truncate text-xs font-semibold text-white">
-                  {getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                    getAvatarsByGender(gender)[0].label}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsAvatarPopupOpen(true)}
-              className="shrink-0 rounded-md border border-[#333] bg-[#121212] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#666] hover:bg-[#1a1a1a] cursor-pointer"
-            >
-              Choose Pic
-            </button>
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -275,6 +246,22 @@ export function RegisterModal({
             </div>
           </div>
 
+          <div>
+            <label htmlFor="modal-reg-password" className="mb-1 block text-xs font-medium text-[#aaa]">
+              Password
+            </label>
+            <input
+              id="modal-reg-password"
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Create a password (min 6 chars)"
+              className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+            />
+          </div>
+
           <button
             type="submit"
             className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
@@ -304,14 +291,6 @@ export function RegisterModal({
           .
         </p>
       </div>
-
-      <AvatarPickerModal
-        isOpen={isAvatarPopupOpen}
-        gender={gender}
-        selectedAvatarId={selectedAvatarId}
-        onSelect={(nextAvatarId) => setSelectedAvatarId(nextAvatarId)}
-        onClose={() => setIsAvatarPopupOpen(false)}
-      />
     </div>
   );
 }

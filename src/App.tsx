@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { Footer } from './components/Footer';
 import { Hero } from './components/Hero';
-import { PrizesAndFaq } from './components/PrizesAndFaq';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { RoleDashboard } from './components/RoleDashboard';
 import { Tracks } from './components/Tracks';
 import ScrollTimeline, { type Milestone } from './components/ui/scroll-timeline';
+import Team01 from './components/ui/team-01';
 import { ToastProvider } from './components/ui/toast';
+import { isSupabaseConfigured } from './lib/supabase';
+import { participantAuthService } from './services/participantAuthService';
+import { userTeamService } from './services/userTeamService';
 import { type ManualMemberPayload } from './components/dashboard/UserTeamSection';
 import { UserDashboard } from './components/UserDashboard';
 import { findMemberConflict, findTeamForParticipant } from './utils/teamAccess';
@@ -29,8 +32,6 @@ import { TimerPage } from './pages/admin/TimerPage';
 import { WinnersPage } from './pages/admin/WinnersPage';
 import {
   EVENT_INFO,
-  INITIAL_APPLICATIONS,
-  INITIAL_TEAMS,
   MAX_TEAM_SIZE,
   MIN_TEAM_SIZE,
 } from './data/hackathonData';
@@ -44,8 +45,8 @@ import type {
 } from './types/auth';
 
 const SESSION_STORAGE_KEY = 'hacksphere_auth_session';
-const APPLICATIONS_STORAGE_KEY = 'hacksphere_applications';
-const TEAMS_STORAGE_KEY = 'hacksphere_teams_v3';
+const APPLICATIONS_STORAGE_KEY = 'hacksphere_applications_v2';
+const TEAMS_STORAGE_KEY = 'hacksphere_teams_v4';
 const DASHBOARD_HASH = '#/dashboard';
 
 const EVENT_MILESTONES: Milestone[] = [
@@ -139,12 +140,7 @@ function loadJsonArray<T>(key: string, fallback: T[]): T[] {
 }
 
 function loadApplications(): HackerApplication[] {
-  const saved = loadJsonArray(APPLICATIONS_STORAGE_KEY, INITIAL_APPLICATIONS);
-  const savedEmails = new Set(saved.map((app) => app.email.toLowerCase()));
-  const missingDefaults = INITIAL_APPLICATIONS.filter(
-    (app) => !savedEmails.has(app.email.toLowerCase()),
-  );
-  return missingDefaults.length > 0 ? [...saved, ...missingDefaults] : saved;
+  return loadJsonArray<HackerApplication>(APPLICATIONS_STORAGE_KEY, []);
 }
 
 function buildMemberFromApp(app: HackerApplication, role: string): TeamMember {
@@ -163,32 +159,24 @@ function buildMemberFromApp(app: HackerApplication, role: string): TeamMember {
 
 function PublicApp() {
   const navigate = useNavigate();
-  const { signIn: signInAdmin } = useAdminAuth();
+  const { signIn: signInAdmin, refreshAdmin } = useAdminAuth();
   const [teams, setTeams] = useState<TeamDetails[]>(() =>
-    loadJsonArray(TEAMS_STORAGE_KEY, INITIAL_TEAMS),
+    loadJsonArray<TeamDetails>(TEAMS_STORAGE_KEY, []),
   );
   const [session, setSession] = useState<AuthSession | null>(() => {
     const saved = loadSavedSession();
-    if (saved && saved.role === 'user' && findMemberConflict(loadJsonArray(TEAMS_STORAGE_KEY, INITIAL_TEAMS), saved.email)) {
+    if (saved && saved.role === 'user' && findMemberConflict(loadJsonArray<TeamDetails>(TEAMS_STORAGE_KEY, []), saved.email)) {
       return null;
     }
     return saved;
   });
+  const sessionRef = useRef<AuthSession | null>(session);
+  sessionRef.current = session;
   const [page, setPage] = useState<AppPage>(() =>
-    window.location.hash === DASHBOARD_HASH && loadSavedSession() ? 'dashboard' : 'home',
+    window.location.hash.startsWith(DASHBOARD_HASH) && loadSavedSession() ? 'dashboard' : 'home',
   );
   const [applications, setApplications] = useState<HackerApplication[]>(() => loadApplications());
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode | null>(null);
-
-  useEffect(() => {
-    setApplications((prev) => {
-      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
-      const missing = INITIAL_APPLICATIONS.filter(
-        (app) => !existingEmails.has(app.email.toLowerCase()),
-      );
-      return missing.length > 0 ? [...prev, ...missing] : prev;
-    });
-  }, []);
 
   useEffect(() => {
     try {
@@ -203,32 +191,12 @@ function PublicApp() {
   }, [session]);
 
   useEffect(() => {
-    setApplications((prev) => {
-      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
-      const missing = INITIAL_APPLICATIONS.filter(
-        (app) => !existingEmails.has(app.email.toLowerCase()),
-      );
-      return missing.length > 0 ? [...prev, ...missing] : prev;
-    });
-  }, []);
-
-  useEffect(() => {
     try {
       window.localStorage.setItem(APPLICATIONS_STORAGE_KEY, JSON.stringify(applications));
     } catch {
       // Ignore storage failures
     }
   }, [applications]);
-
-  useEffect(() => {
-    setApplications((prev) => {
-      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
-      const missing = INITIAL_APPLICATIONS.filter(
-        (app) => !existingEmails.has(app.email.toLowerCase()),
-      );
-      return missing.length > 0 ? [...prev, ...missing] : prev;
-    });
-  }, []);
 
   useEffect(() => {
     try {
@@ -240,32 +208,40 @@ function PublicApp() {
 
   useEffect(() => {
     if (session?.role === 'user' && findMemberConflict(teams, session.email)) {
+      sessionRef.current = null;
       setSession(null);
       setPage('home');
     }
   }, [session, teams]);
 
   useEffect(() => {
-    const handleHashChange = () => {
-      if (window.location.hash === DASHBOARD_HASH && session) {
-        setPage('dashboard');
-      } else {
+    const handleHistoryChange = () => {
+      if (!sessionRef.current) {
         setPage('home');
+        return;
       }
+      if (!window.location.hash.startsWith(DASHBOARD_HASH)) {
+        window.history.pushState(null, '', DASHBOARD_HASH);
+      }
+      setPage('dashboard');
     };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [session]);
+    window.addEventListener('hashchange', handleHistoryChange);
+    window.addEventListener('popstate', handleHistoryChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHistoryChange);
+      window.removeEventListener('popstate', handleHistoryChange);
+    };
+  }, []);
 
   const navigateTo = (nextPage: AppPage) => {
     setPage(nextPage);
     if (nextPage === 'dashboard') {
-      if (window.location.hash !== DASHBOARD_HASH) {
+      if (!window.location.hash.startsWith(DASHBOARD_HASH)) {
         window.location.hash = DASHBOARD_HASH;
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      if (window.location.hash === DASHBOARD_HASH) {
+      if (window.location.hash.startsWith(DASHBOARD_HASH)) {
         window.history.pushState(null, '', window.location.pathname + window.location.search);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -273,6 +249,8 @@ function PublicApp() {
   };
 
   const handleLogout = () => {
+    void participantAuthService.signOutTeamLeader();
+    sessionRef.current = null;
     setSession(null);
     navigateTo('home');
   };
@@ -338,14 +316,35 @@ function PublicApp() {
       if (findMemberConflict(teams, data.email, data.rollNo)) {
         return;
       }
-      setSession({
+      const nextSession: AuthSession = {
         name: data.name,
         email: data.email,
         role: 'user',
-      });
+      };
+      sessionRef.current = nextSession;
+      setSession(nextSession);
       navigateTo('dashboard');
     }
   };
+
+  useEffect(() => {
+    if (!session || session.role !== 'user' || !isSupabaseConfigured) return;
+    let active = true;
+    void userTeamService.fetchMyTeam().then((remoteTeam) => {
+      if (!active || !remoteTeam) return;
+      setTeams((prev) => {
+        const filtered = prev.filter(
+          (t) =>
+            t.teamCode !== remoteTeam.teamCode &&
+            t.leadEmail.toLowerCase() !== remoteTeam.leadEmail.toLowerCase(),
+        );
+        return [remoteTeam, ...filtered];
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.email, session?.role]);
 
   const currentUserApplication = session
     ? applications.find((app) => app.email.toLowerCase() === session.email.toLowerCase())
@@ -386,9 +385,10 @@ function PublicApp() {
       id: `mem-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       name: member.name,
       email: member.email,
+      gender: member.gender,
       rollNo: member.rollNo,
       branchSection: branchSection || 'N/A',
-      role: member.role || 'Member',
+      role: 'Member',
     };
 
     setTeams((prev) =>
@@ -481,11 +481,38 @@ function PublicApp() {
   };
 
   const handleUpdateTeam = (nextTeam: TeamDetails) => {
+    const prevTeam = teams.find((t) => t.teamCode === nextTeam.teamCode);
     setTeams((prev) => prev.map((t) => (t.teamCode === nextTeam.teamCode ? nextTeam : t)));
+
+    // Only write to Supabase teams & team_members when the Team Leader clicks "Submit & Lock"
+    if (nextTeam.isFormed && !prevTeam?.isFormed) {
+      void userTeamService.submitAndLockTeam(nextTeam).then((res) => {
+        if (!res.ok) {
+          setTeams((prev) =>
+            prev.map((t) =>
+              t.teamCode === nextTeam.teamCode ? { ...t, isFormed: false } : t,
+            ),
+          );
+        }
+      });
+      return;
+    }
+
+    if (prevTeam?.isFormed) {
+      void userTeamService.updateTeam(nextTeam.teamCode, {
+        teamName: nextTeam.teamName,
+        isFormed: nextTeam.isFormed,
+        teamPhoto: nextTeam.teamPhoto ?? null,
+      });
+    }
   };
 
   const handleDisbandTeam = (teamCode: string) => {
+    const target = teams.find((t) => t.teamCode === teamCode);
     setTeams((prev) => prev.filter((team) => team.teamCode !== teamCode));
+    if (target?.isFormed) {
+      void userTeamService.disbandTeam(teamCode);
+    }
   };
 
   const isDashboardView = page === 'dashboard' && session !== null;
@@ -539,9 +566,19 @@ function PublicApp() {
             />
             <section
               id="timeline-flow"
-              className="w-full border-t border-b border-white/10 bg-[#0d111a] py-20 text-white sm:py-28"
+              className="relative w-full overflow-hidden border-t border-b border-white/10 bg-[#000000] pt-14 pb-10 text-white sm:pt-20 sm:pb-14"
+              style={{
+                backgroundColor: '#000000',
+                backgroundImage:
+                  'linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px)',
+                backgroundSize: '72px 72px',
+              }}
             >
-              <div className="mx-auto mb-8 max-w-4xl px-4 text-center sm:mb-12">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_35%,rgba(0,0,0,0.85)_100%)]"
+              />
+              <div className="relative z-10 mx-auto mb-8 max-w-4xl px-4 text-center sm:mb-12">
                 <p className="font-mono text-xs tracking-[0.24em] text-[#4285F4] uppercase">
                   {EVENT_INFO.dates} · 48 Hours
                 </p>
@@ -549,10 +586,12 @@ function PublicApp() {
                   Event Timeline Flow
                 </h2>
               </div>
-              <ScrollTimeline milestones={EVENT_MILESTONES} />
+              <div className="relative z-10">
+                <ScrollTimeline milestones={EVENT_MILESTONES} />
+              </div>
             </section>
             <Tracks />
-            <PrizesAndFaq />
+            <Team01 />
           </main>
           <Footer />
         </>
@@ -563,15 +602,26 @@ function PublicApp() {
         teams={teams}
         onChangeMode={(nextMode) => setAuthModalMode(nextMode)}
         onClose={() => setAuthModalMode(null)}
-        onLogin={(nextSession) => {
+        onLogin={(nextSession, profile) => {
           if (nextSession.role === 'admin') {
-            void handleDirectAdminPanel();
+            if (isSupabaseConfigured) {
+              void refreshAdmin().then((adminUser) => {
+                navigate(adminUser ? '/admin/dashboard' : '/admin/login');
+              });
+            } else {
+              void handleDirectAdminPanel();
+            }
             return;
           }
           if (findMemberConflict(teams, nextSession.email)) {
             return;
           }
-          ensureLeaderApplication(nextSession);
+          if (profile) {
+            handleSaveRegistration(profile, false);
+          } else {
+            ensureLeaderApplication(nextSession);
+          }
+          sessionRef.current = nextSession;
           setSession(nextSession);
           navigateTo('dashboard');
         }}

@@ -10,7 +10,6 @@ import {
   UploadCloud,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { AvatarPickerModal } from '@/components/ui/AvatarPickerModal';
 import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -66,13 +65,14 @@ const STATUS_BADGE: Record<ApplicationStatus, string> = {
 const SIDEBAR_ITEMS: {
   id: UserDashboardSection;
   label: string;
+  shortLabel: string;
   icon: typeof Home;
 }[] = [
-  { id: 'overview', label: 'Home', icon: Home },
-  { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
-  { id: 'problems', label: 'Problem Statements', icon: FileText },
-  { id: 'submission', label: 'Submission', icon: UploadCloud },
-  { id: 'certificate', label: 'Certificate', icon: Award },
+  { id: 'overview', label: 'Home', shortLabel: 'Home', icon: Home },
+  { id: 'attendance', label: 'Attendance', shortLabel: 'Attend', icon: CalendarCheck },
+  { id: 'problems', label: 'Problem Statements', shortLabel: 'Problems', icon: FileText },
+  { id: 'submission', label: 'Submission', shortLabel: 'Submit', icon: UploadCloud },
+  { id: 'certificate', label: 'Certificate', shortLabel: 'Cert', icon: Award },
 ];
 
 function buildDefaultWorkspace(): UserWorkspaceState {
@@ -121,6 +121,21 @@ function loadWorkspace(email: string): UserWorkspaceState {
   }
 }
 
+const VALID_SECTIONS: UserDashboardSection[] = [
+  'overview',
+  'attendance',
+  'problems',
+  'submission',
+  'certificate',
+];
+
+function getSectionFromHash(): UserDashboardSection {
+  const hash = window.location.hash;
+  if (!hash.startsWith('#/dashboard/')) return 'overview';
+  const slug = hash.slice('#/dashboard/'.length) as UserDashboardSection;
+  return VALID_SECTIONS.includes(slug) ? slug : 'overview';
+}
+
 export function UserDashboard({
   session,
   existingApplication,
@@ -129,15 +144,35 @@ export function UserDashboard({
   onSubmitRegistration,
   onCreateTeam,
   onAddTeamMember,
-  onAddDemoMembers,
   onUpdateTeam,
   onDisbandTeam,
   onLogout,
 }: UserDashboardProps) {
   const { getUserAvatarId, setUserAvatar } = useAvatar();
-  const [activeSection, setActiveSection] = useState<UserDashboardSection>('overview');
+  const [activeSection, setActiveSection] = useState<UserDashboardSection>(() =>
+    getSectionFromHash(),
+  );
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setActiveSection(getSectionFromHash());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('popstate', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('popstate', handleHashChange);
+    };
+  }, []);
+
+  const navigateSection = (nextSection: UserDashboardSection) => {
+    setActiveSection(nextSection);
+    const targetHash = nextSection === 'overview' ? '#/dashboard' : `#/dashboard/${nextSection}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+  };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [isAvatarPopupOpen, setIsAvatarPopupOpen] = useState(false);
   const [isTimerPopoutOpen, setIsTimerPopoutOpen] = useState(false);
   const [popoutTimerWindow, setPopoutTimerWindow] = useState<Window | null>(null);
   const [name, setName] = useState(existingApplication?.name ?? session.name);
@@ -287,7 +322,7 @@ export function UserDashboard({
       email: trimmedEmail,
       avatarId: selectedAvatarId,
     });
-    setActiveSection('overview');
+    navigateSection('overview');
   };
 
   const memberConflict = findMemberConflict(teams, session.email, existingApplication?.rollNo);
@@ -340,16 +375,57 @@ export function UserDashboard({
       setWorkspace((prev) => (prev ? { ...prev, problemStatementId: problemId } : prev));
     };
 
+    const handleClearProblem = () => {
+      if (!myTeam || myTeam.leadEmail.toLowerCase() !== myEmail) {
+        return;
+      }
+      onUpdateTeam({ ...myTeam, problemStatementId: undefined });
+      setWorkspace((prev) => (prev ? { ...prev, problemStatementId: null } : prev));
+    };
+
     return (
       <div
         id="portal"
         className="flex min-h-screen w-full flex-col bg-[#121212] text-white md:h-screen md:flex-row md:overflow-hidden"
         aria-label="User dashboard"
       >
-        {/* Left Sidebar */}
+        {/* Mobile Top Bar */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#222] bg-[#0a0a0a]/95 px-3.5 py-2.5 backdrop-blur-md md:hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ProfileAvatar
+              email={existingApplication.email}
+              name={existingApplication.name}
+              size="sm"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-sm font-bold text-white">{existingApplication.name}</p>
+                <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  Lead
+                </span>
+              </div>
+              <p className="truncate text-[10px] text-[#888]">{EVENT_INFO.name}</p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeToggle compact />
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Log Out"
+              title="Log Out"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#333] bg-[#121212] text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Desktop Left Sidebar */}
         <aside
           aria-label="User dashboard navigation"
-          className={`sticky top-0 z-30 border-b border-[#222] bg-[#0a0a0a] p-4 transition-all duration-200 md:static md:h-screen md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r ${
+          className={`hidden border-r border-[#222] bg-[#0a0a0a] transition-all duration-200 md:block md:h-screen md:shrink-0 md:overflow-y-auto ${
             isSidebarCollapsed ? 'md:w-20 md:px-3 md:py-5' : 'md:w-72 md:p-6'
           }`}
         >
@@ -415,7 +491,7 @@ export function UserDashboard({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveSection(item.id)}
+                  onClick={() => navigateSection(item.id)}
                   title={isSidebarCollapsed ? item.label : undefined}
                   className={`relative flex shrink-0 items-center rounded-md py-2.5 text-left text-sm font-medium transition cursor-pointer ${
                     isSidebarCollapsed
@@ -447,7 +523,7 @@ export function UserDashboard({
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 md:h-screen md:overflow-y-auto">
+        <main className="flex-1 p-3.5 pb-24 sm:p-6 sm:pb-24 lg:p-8 md:h-screen md:overflow-y-auto md:pb-8">
           {activeSection === 'overview' && (
             <div className="space-y-4">
               <div className="border-b border-[#222] pb-3.5">
@@ -472,7 +548,6 @@ export function UserDashboard({
                   availableTeams={teams}
                   onCreateTeam={onCreateTeam}
                   onAddTeamMember={onAddTeamMember}
-                  onAddDemoMembers={onAddDemoMembers}
                   onUpdateTeam={onUpdateTeam}
                   onDisbandTeam={onDisbandTeam}
                 />
@@ -487,7 +562,6 @@ export function UserDashboard({
                       availableTeams={teams}
                       onCreateTeam={onCreateTeam}
                       onAddTeamMember={onAddTeamMember}
-                      onAddDemoMembers={onAddDemoMembers}
                       onUpdateTeam={onUpdateTeam}
                       onDisbandTeam={onDisbandTeam}
                     />
@@ -508,6 +582,7 @@ export function UserDashboard({
               myTeam={myTeam}
               allTeams={teams}
               onSelectProblem={handleSelectProblem}
+              onClearProblem={handleClearProblem}
             />
           )}
 
@@ -516,6 +591,37 @@ export function UserDashboard({
               application={existingApplication}
               team={myTeam}
               checkpoints={workspace.attendance}
+              onDemoCheckIn={() =>
+                setWorkspace((prev) => {
+                  if (!prev) return prev;
+                  const nextIndex = prev.attendance.findIndex((c) => !c.checkedIn);
+                  if (nextIndex === -1) return prev;
+                  const nowTime = new Date().toLocaleTimeString('en-US', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  });
+                  return {
+                    ...prev,
+                    attendance: prev.attendance.map((c, idx) =>
+                      idx === nextIndex ? { ...c, checkedIn: true, checkedInAt: nowTime } : c,
+                    ),
+                  };
+                })
+              }
+              onResetDemoCheckIn={() =>
+                setWorkspace((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        attendance: prev.attendance.map((c) => ({
+                          ...c,
+                          checkedIn: false,
+                          checkedInAt: undefined,
+                        })),
+                      }
+                    : prev,
+                )
+              }
             />
           )}
 
@@ -527,7 +633,7 @@ export function UserDashboard({
               onSaveSubmission={(nextSubmission) =>
                 setWorkspace((prev) => (prev ? { ...prev, submission: nextSubmission } : prev))
               }
-              onGoToProblems={() => setActiveSection('problems')}
+              onGoToProblems={() => navigateSection('problems')}
             />
           )}
 
@@ -538,7 +644,7 @@ export function UserDashboard({
               selectedProblem={selectedProblem}
               submission={workspace.submission}
               checkpoints={workspace.attendance}
-              onNavigateSection={(section) => setActiveSection(section)}
+              onNavigateSection={(section) => navigateSection(section)}
             />
           )}
         </main>
@@ -548,6 +654,33 @@ export function UserDashboard({
           popoutWindow={popoutTimerWindow}
           onClose={handleCloseTimerPopout}
         />
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Mobile dashboard navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#222] bg-[#0a0a0a]/95 px-1.5 py-1.5 backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-5 gap-1">
+          {SIDEBAR_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateSection(item.id)}
+                className={`flex flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-[10px] font-medium transition cursor-pointer ${
+                  active
+                    ? 'bg-[#ededed] font-semibold text-black shadow-sm'
+                    : 'text-[#888] hover:bg-[#1a1a1a] hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate leading-none">{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
       </div>
     );
   }
@@ -727,35 +860,6 @@ export function UserDashboard({
                     })}
                   </div>
                 </div>
-
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#222] bg-black px-3 py-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ProfileAvatar
-                      avatarId={selectedAvatarId}
-                      name={
-                        getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                        'Profile Pic'
-                      }
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#888]">
-                        Profile Pic
-                      </p>
-                      <p className="truncate text-xs font-semibold text-white">
-                        {getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                          getAvatarsByGender(gender)[0].label}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAvatarPopupOpen(true)}
-                    className="shrink-0 rounded-md border border-[#333] bg-[#121212] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#666] hover:bg-[#1a1a1a] cursor-pointer"
-                  >
-                    Choose Pic
-                  </button>
-                </div>
               </>
             )}
 
@@ -767,19 +871,29 @@ export function UserDashboard({
             >
               Submit &amp; Open Dashboard
             </button>
+
+            {!existingApplication && (
+              <button
+                type="button"
+                onClick={() => {
+                  const tag = Math.floor(100 + Math.random() * 900);
+                  setName('Alex Rivera');
+                  setRollNo(`22CS${tag}`);
+                  setBranch('CSE');
+                  setSection('A');
+                  setMobileNumber(`9876543${tag}`);
+                  setEmail(`leader${tag}@college.edu`);
+                  handleGenderChange('male');
+                  setFormError('');
+                }}
+                className="w-full rounded-md border border-[#333] bg-black py-2 text-xs font-semibold text-[#ccc] transition hover:border-[#666] hover:text-white cursor-pointer"
+              >
+                Fill Demo Details
+              </button>
+            )}
           </form>
         </div>
       </div>
-
-      {!existingApplication && (
-        <AvatarPickerModal
-          isOpen={isAvatarPopupOpen}
-          gender={gender}
-          selectedAvatarId={selectedAvatarId}
-          onSelect={(nextAvatarId) => setSelectedAvatarId(nextAvatarId)}
-          onClose={() => setIsAvatarPopupOpen(false)}
-        />
-      )}
     </section>
   );
 }

@@ -1,0 +1,154 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import type { AuthSession, RegistrationPayload, UserGender } from '../types/auth';
+
+export interface ParticipantAuthResult {
+  session: AuthSession;
+  application: RegistrationPayload;
+}
+
+function generateQrCode(rollNo: string): string {
+  const cleanRoll = rollNo.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'HACKER';
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `HS-${cleanRoll}-${rand}`;
+}
+
+export const participantAuthService = {
+  async signUpTeamLeader(payload: RegistrationPayload): Promise<ParticipantAuthResult> {
+    const email = payload.email.trim().toLowerCase();
+    const password = payload.password ?? '';
+
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        session: { name: payload.name.trim(), email, role: 'user' },
+        application: { ...payload, email },
+      };
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: payload.name.trim(),
+          role: 'participant',
+        },
+      },
+    });
+
+    if (authError || !authData.user) {
+      throw new Error(authError?.message || 'Unable to create account.');
+    }
+
+    const qrCode = generateQrCode(payload.rollNo ?? '');
+    const { data: inserted, error: insertError } = await supabase
+      .from('participants')
+      .insert({
+        auth_user_id: authData.user.id,
+        name: payload.name.trim(),
+        email,
+        roll_no: (payload.rollNo ?? '').trim().toUpperCase(),
+        branch: (payload.branch ?? '').trim(),
+        section: (payload.section ?? '').trim(),
+        gender: (payload.gender ?? 'male') as UserGender,
+        phone: (payload.mobileNumber ?? '').trim(),
+        qr_code: qrCode,
+        avatar_url: payload.avatarId ?? null,
+        role: 'participant',
+      })
+      .select('*')
+      .single();
+
+    if (insertError) {
+      if (insertError.code === '23505') {
+        throw new Error('This Roll No or Email is already registered.');
+      }
+      throw new Error(insertError.message || 'Failed to save participant profile.');
+    }
+
+    return {
+      session: {
+        name: inserted.name,
+        email: inserted.email,
+        role: 'user',
+      },
+      application: {
+        name: inserted.name,
+        email: inserted.email,
+        gender: (inserted.gender as UserGender) ?? payload.gender ?? 'male',
+        branch: inserted.branch,
+        section: inserted.section,
+        rollNo: inserted.roll_no,
+        mobileNumber: inserted.phone,
+        avatarId: inserted.avatar_url ?? payload.avatarId,
+      },
+    };
+  },
+
+  async signInTeamLeader(emailInput: string, password: string): Promise<ParticipantAuthResult> {
+    const email = emailInput.trim().toLowerCase();
+
+    if (!isSupabaseConfigured || !supabase) {
+      return {
+        session: {
+          name: email.split('@')[0] || 'Participant',
+          email,
+          role: 'user',
+        },
+        application: {
+          name: email.split('@')[0] || 'Participant',
+          email,
+        },
+      };
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (authError || !authData.user) {
+      throw new Error(authError?.message || 'Invalid email or password.');
+    }
+
+    const { data: participant, error: profileError } = await supabase
+      .from('participants')
+      .select('*')
+      .eq('auth_user_id', authData.user.id)
+      .maybeSingle();
+
+    if (profileError) {
+      throw new Error(profileError.message || 'Failed to load participant profile.');
+    }
+
+    const isAdmin = participant?.role === 'admin';
+    const resolvedName =
+      participant?.name ||
+      (authData.user.user_metadata?.full_name as string | undefined) ||
+      email.split('@')[0] ||
+      'Participant';
+
+    return {
+      session: {
+        name: resolvedName,
+        email: participant?.email ?? authData.user.email ?? email,
+        role: isAdmin ? 'admin' : 'user',
+      },
+      application: {
+        name: resolvedName,
+        email: participant?.email ?? authData.user.email ?? email,
+        gender: (participant?.gender as UserGender) ?? 'male',
+        branch: participant?.branch ?? '',
+        section: participant?.section ?? '',
+        rollNo: participant?.roll_no ?? '',
+        mobileNumber: participant?.phone ?? '',
+        avatarId: participant?.avatar_url ?? undefined,
+      },
+    };
+  },
+
+  async signOutTeamLeader(): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+  },
+};

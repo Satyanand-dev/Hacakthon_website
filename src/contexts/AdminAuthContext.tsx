@@ -16,6 +16,7 @@ interface AdminAuthContextValue {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<AdminUser>;
   signOut: () => Promise<void>;
+  refreshAdmin: () => Promise<AdminUser | null>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
@@ -43,14 +44,8 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
         if (!session?.user) {
           setAdmin(null);
         } else {
-          setAdmin({
-            id: session.user.id,
-            email: session.user.email ?? '',
-            name:
-              (session.user.user_metadata?.full_name as string | undefined) ||
-              session.user.email?.split('@')[0] ||
-              'Admin',
-            role: (session.user.user_metadata?.role as string | undefined) || 'organizer',
+          void authService.getCurrentAdmin().then((adminUser) => {
+            if (mounted) setAdmin(adminUser);
           });
         }
       });
@@ -76,9 +71,15 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     setAdmin(null);
   }, []);
 
+  const refreshAdmin = useCallback(async () => {
+    const user = await authService.getCurrentAdmin();
+    setAdmin(user);
+    return user;
+  }, []);
+
   const value = useMemo(
-    () => ({ admin, loading, signIn, signOut }),
-    [admin, loading, signIn, signOut],
+    () => ({ admin, loading, signIn, signOut, refreshAdmin }),
+    [admin, loading, signIn, signOut, refreshAdmin],
   );
 
   return <AdminAuthContext.Provider value={value}>{children}</AdminAuthContext.Provider>;

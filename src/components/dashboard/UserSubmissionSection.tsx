@@ -39,6 +39,15 @@ export function UserSubmissionSection({
   const [summary, setSummary] = useState(submission?.summary ?? '');
 
   useEffect(() => {
+    setProjectTitle(submission?.projectTitle ?? '');
+    setGithubUrl(submission?.githubUrl ?? '');
+    setDemoUrl(submission?.demoUrl ?? '');
+    setPresentationUrl(submission?.presentationUrl ?? '');
+    setSummary(submission?.summary ?? '');
+    setIsEditing(!submission);
+  }, [submission]);
+
+  useEffect(() => {
     if (!justSubmitted) return;
     const timer = window.setTimeout(() => setJustSubmitted(false), 1400);
     return () => window.clearTimeout(timer);
@@ -128,8 +137,8 @@ export function UserSubmissionSection({
         <div>
           <h3 className="text-lg font-bold text-white">Project Submission</h3>
           <p className="text-xs text-[#888]">
-            Problem statement details are pulled automatically from your Problem Statements
-            selection.
+            Only one submission is allowed per team. You can edit your submission anytime before the
+            deadline.
           </p>
         </div>
 
@@ -349,7 +358,7 @@ export function UserSubmissionSection({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
               disabled={!selectedProblem}
@@ -358,10 +367,38 @@ export function UserSubmissionSection({
               <UploadCloud className="h-4 w-4" />
               {submission ? 'Update Submission' : 'Submit Project'}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProjectTitle(
+                  selectedProblem
+                    ? `${selectedProblem.code} · SmartPrototype`
+                    : 'HackSphere SmartPrototype',
+                );
+                setGithubUrl('https://github.com/hacksphere-team/smart-prototype');
+                setDemoUrl('https://youtu.be/dQw4w9WgXcQ');
+                setPresentationUrl('https://docs.google.com/presentation/d/demo-deck');
+                setSummary(
+                  selectedProblem
+                    ? `Built a working MVP for ${selectedProblem.title} (${selectedProblem.domain}) with real-time dashboard analytics and clean modular architecture.`
+                    : 'Built a working MVP with real-time dashboard analytics and clean modular architecture.',
+                );
+              }}
+              className="rounded-md border border-[#333] bg-black px-4 py-2.5 text-xs font-semibold text-[#ccc] transition hover:border-[#666] hover:text-white cursor-pointer"
+            >
+              Fill Demo Submission
+            </button>
             {submission && (
               <button
                 type="button"
-                onClick={() => setIsEditing(false)}
+                onClick={() => {
+                  setProjectTitle(submission?.projectTitle ?? '');
+                  setGithubUrl(submission?.githubUrl ?? '');
+                  setDemoUrl(submission?.demoUrl ?? '');
+                  setPresentationUrl(submission?.presentationUrl ?? '');
+                  setSummary(submission?.summary ?? '');
+                  setIsEditing(false);
+                }}
                 className="rounded-md border border-[#333] px-4 py-2.5 text-sm font-medium text-[#aaa] hover:text-white cursor-pointer"
               >
                 Cancel

@@ -45,7 +45,7 @@ export default function ScrollTimeline({ milestones }: TimelineProps) {
 
   return (
     <div
-      className="mx-auto w-full max-w-4xl px-4 py-12 font-sans"
+      className="mx-auto w-full max-w-4xl px-4 py-6 font-sans"
       ref={containerRef}
     >
       <div className="relative">
@@ -81,7 +81,7 @@ export default function ScrollTimeline({ milestones }: TimelineProps) {
                 {/* The Dot */}
                 <div
                   className={`absolute top-0 left-4 z-20 mt-1.5 h-4 w-4 -translate-x-1/2 rounded-full border-2 transition-all duration-500 md:left-1/2 ${
-                    isActive ? "scale-125 bg-[#090b10]" : "scale-100 bg-neutral-800 border-neutral-700"
+                    isActive ? "scale-125 bg-black" : "scale-100 bg-neutral-900 border-neutral-700"
                   }`}
                   style={
                     isActive

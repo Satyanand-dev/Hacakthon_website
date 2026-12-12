@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertTriangle, Check, Lock, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, ChevronRight, Layers, Lock, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
@@ -13,6 +13,7 @@ interface UserProblemStatementSectionProps {
   myTeam: TeamDetails | null;
   allTeams: TeamDetails[];
   onSelectProblem: (problemId: string) => void;
+  onClearProblem?: () => void;
 }
 
 const DIFFICULTY_BADGE: Record<ProblemStatement['difficulty'], string> = {
@@ -21,15 +22,19 @@ const DIFFICULTY_BADGE: Record<ProblemStatement['difficulty'], string> = {
   Advanced: 'border-rose-500/30 bg-rose-500/10 text-rose-300',
 };
 
+const DOMAIN_ACCENTS = ['#4285F4', '#34A853', '#FBBC05', '#EA4335'];
+
 export function UserProblemStatementSection({
   currentUserEmail,
   selectedProblemId,
   myTeam,
   allTeams,
   onSelectProblem,
+  onClearProblem,
 }: UserProblemStatementSectionProps) {
   const { theme } = useTheme();
   const isLight = theme === 'light';
+  const [selectedDomain, setSelectedDomain] = useState<string | null>(null);
   const [openedProblem, setOpenedProblem] = useState<ProblemStatement | null>(null);
   const [justChosenId, setJustChosenId] = useState<string | null>(null);
 
@@ -112,7 +117,7 @@ export function UserProblemStatementSection({
           )}
         </AnimatePresence>
 
-        <div className="flex items-center justify-between gap-3 border-b border-[#222] pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222] pb-4">
           <div>
             <h3 className="text-xl font-bold text-white">Chosen Problem Statement</h3>
             {myTeam && (
@@ -121,15 +126,30 @@ export function UserProblemStatementSection({
               </p>
             )}
           </div>
-          <motion.span
-            initial={showChosenEffect ? { scale: 0, opacity: 0 } : false}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 20, delay: showChosenEffect ? 0.25 : 0 }}
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300"
-          >
-            <Check className="h-3.5 w-3.5" />
-            Selected
-          </motion.span>
+          <div className="flex items-center gap-2">
+            {isTeamLead && onClearProblem && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDomain(null);
+                  onClearProblem();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-3 py-1.5 text-xs font-medium text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove PS (Testing)
+              </button>
+            )}
+            <motion.span
+              initial={showChosenEffect ? { scale: 0, opacity: 0 } : false}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 20, delay: showChosenEffect ? 0.25 : 0 }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Selected
+            </motion.span>
+          </div>
         </div>
 
         <motion.article
@@ -196,14 +216,34 @@ export function UserProblemStatementSection({
     ? Math.min(100, Math.round((openedTaken / openedProblem.maxTeams) * 100))
     : 0;
 
+  const domains = Array.from(new Set(PROBLEM_STATEMENTS.map((ps) => ps.domain)));
+  const visibleProblems = selectedDomain
+    ? PROBLEM_STATEMENTS.filter((ps) => ps.domain === selectedDomain)
+    : [];
+
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#222] pb-4">
-        <h3 className="text-lg font-bold text-white">Problem Statement Selection</h3>
-        <p className="mt-0.5 text-xs text-[#888]">
-          Click any available card to open full details and choose your team&apos;s problem
-          statement.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222] pb-4">
+        <div>
+          <h3 className="text-lg font-bold text-white">
+            {selectedDomain ? selectedDomain : 'Problem Statement Domains'}
+          </h3>
+          <p className="mt-0.5 text-xs text-[#888]">
+            {selectedDomain
+              ? 'Click any available card to open full details and choose your team\u2019s problem statement.'
+              : 'Select a domain first to view its problem statements.'}
+          </p>
+        </div>
+        {selectedDomain && (
+          <button
+            type="button"
+            onClick={() => setSelectedDomain(null)}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#666] hover:bg-[#1a1a1a] cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All Domains
+          </button>
+        )}
       </div>
 
       {!myTeam && (
@@ -241,9 +281,78 @@ export function UserProblemStatementSection({
         </div>
       )}
 
-      {/* Problem Statement Cards */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {PROBLEM_STATEMENTS.map((ps) => {
+      {/* Domain Selection -> Domain Problem Statements */}
+      <AnimatePresence mode="wait">
+        {!selectedDomain ? (
+          <motion.div
+            key="domain-grid"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="grid gap-4 sm:grid-cols-2"
+          >
+            {domains.map((domain, idx) => {
+              const domainProblems = PROBLEM_STATEMENTS.filter((ps) => ps.domain === domain);
+              const totalSlotsLeft = domainProblems.reduce(
+                (acc, ps) => acc + Math.max(0, ps.maxTeams - getTeamsCountForProblem(ps.id)),
+                0,
+              );
+              const accentColor = DOMAIN_ACCENTS[idx % DOMAIN_ACCENTS.length];
+
+              return (
+                <motion.button
+                  key={domain}
+                  type="button"
+                  whileHover={{ y: -2, scale: 1.01 }}
+                  whileTap={{ scale: 0.985 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={() => setSelectedDomain(domain)}
+                  className="group flex flex-col justify-between rounded-xl border border-[#222] bg-black p-5 text-left transition-colors hover:border-[#555] hover:bg-[#121212] cursor-pointer"
+                >
+                  <div className="w-full">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#333] bg-[#121212]"
+                        style={{ color: accentColor }}
+                      >
+                        <Layers className="h-4 w-4" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#333] bg-[#121212] px-2.5 py-0.5 text-[11px] font-medium text-[#aaa]">
+                        {domainProblems.length}{' '}
+                        {domainProblems.length === 1 ? 'Problem' : 'Problems'}
+                      </span>
+                    </div>
+
+                    <h4 className="mt-4 text-base font-bold text-white">{domain}</h4>
+                    <p className="mt-1 text-xs text-[#888]">
+                      Explore challenges in {domain} and choose one for your team.
+                    </p>
+                  </div>
+
+                  <div className="mt-4 flex w-full items-center justify-between border-t border-[#222] pt-3 text-xs">
+                    <span className="text-[#aaa]">
+                      {totalSlotsLeft} team {totalSlotsLeft === 1 ? 'slot' : 'slots'} open
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-white transition group-hover:translate-x-0.5">
+                      View Problems
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </motion.button>
+              );
+            })}
+          </motion.div>
+        ) : (
+          <motion.div
+            key={`domain-ps-${selectedDomain}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="grid gap-4 md:grid-cols-2"
+          >
+            {visibleProblems.map((ps) => {
           const taken = getTeamsCountForProblem(ps.id);
           const remaining = Math.max(0, ps.maxTeams - taken);
           const isFull = remaining === 0;
@@ -341,7 +450,9 @@ export function UserProblemStatementSection({
               </motion.article>
           );
         })}
-      </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Full-Screen Popup Modal with Margins */}
       {createPortal(
@@ -357,7 +468,7 @@ export function UserProblemStatementSection({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               onClick={() => setOpenedProblem(null)}
-              className="fixed inset-0 z-[9999] flex items-center justify-center bg-black p-6 sm:p-10 md:p-12"
+              className="fixed inset-0 z-[9999] flex items-center justify-center bg-black p-3 sm:p-10 md:p-12"
             >
               <DotMatrixBackground />
 
@@ -367,7 +478,7 @@ export function UserProblemStatementSection({
                 exit={{ opacity: 0, scale: 0.94, y: 16 }}
                 transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                 onClick={(e) => e.stopPropagation()}
-                className="relative z-[2] flex h-full w-full flex-col justify-between overflow-y-auto rounded-2xl border border-[#333] bg-[#121212] p-6 text-white shadow-2xl sm:p-10"
+                className="relative z-[2] flex h-full w-full flex-col justify-between overflow-y-auto rounded-2xl border border-[#333] bg-[#121212] p-4 text-white shadow-2xl sm:p-10"
               >
                 <button
                   type="button"

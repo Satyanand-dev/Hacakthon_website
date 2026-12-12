@@ -18,14 +18,27 @@ export const authService = {
       if (error || !data.user) {
         throw new Error(error?.message || 'Invalid admin credentials.');
       }
+
+      const { data: participant, error: roleError } = await supabase
+        .from('participants')
+        .select('id, name, email, role')
+        .eq('auth_user_id', data.user.id)
+        .maybeSingle();
+
+      if (roleError || !participant || participant.role !== 'admin') {
+        await supabase.auth.signOut();
+        throw new Error('Access denied: This account does not have admin privileges.');
+      }
+
       const user: AdminUser = {
         id: data.user.id,
-        email: data.user.email ?? normalizedEmail,
+        email: participant.email ?? data.user.email ?? normalizedEmail,
         name:
+          participant.name ||
           (data.user.user_metadata?.full_name as string | undefined) ||
           normalizedEmail.split('@')[0] ||
           'Admin',
-        role: (data.user.user_metadata?.role as string | undefined) || 'organizer',
+        role: 'super_admin',
       };
       return user;
     }
@@ -67,14 +80,26 @@ export const authService = {
       const { data } = await supabase.auth.getSession();
       const user = data.session?.user;
       if (!user) return null;
+
+      const { data: participant } = await supabase
+        .from('participants')
+        .select('id, name, email, role')
+        .eq('auth_user_id', user.id)
+        .maybeSingle();
+
+      if (!participant || participant.role !== 'admin') {
+        return null;
+      }
+
       return {
         id: user.id,
-        email: user.email ?? '',
+        email: participant.email ?? user.email ?? '',
         name:
+          participant.name ||
           (user.user_metadata?.full_name as string | undefined) ||
           user.email?.split('@')[0] ||
           'Admin',
-        role: (user.user_metadata?.role as string | undefined) || 'organizer',
+        role: 'super_admin',
       };
     }
 

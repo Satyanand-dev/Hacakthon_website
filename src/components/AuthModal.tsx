@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ShieldCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AvatarPickerModal } from '@/components/ui/AvatarPickerModal';
 import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
-import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useAvatar } from '@/context/AvatarContext';
 import { getAvatarsByGender } from '@/data/avatars';
 import { EVENT_INFO } from '../data/hackathonData';
+import { isSupabaseConfigured } from '../lib/supabase';
+import { participantAuthService } from '../services/participantAuthService';
 import { findMemberConflict } from '../utils/teamAccess';
 import type {
   AuthSession,
@@ -24,22 +24,9 @@ interface AuthModalProps {
   teams: TeamDetails[];
   onChangeMode: (nextMode: AuthModalMode) => void;
   onClose: () => void;
-  onLogin: (session: AuthSession) => void;
+  onLogin: (session: AuthSession, profile?: RegistrationPayload) => void;
   onSubmitApplication: (data: RegistrationPayload) => void;
 }
-
-const QUICK_USER_ACCOUNTS = [
-  { label: 'Demo Lead', email: 'hacker@hacksphere.dev' },
-  { label: 'Maya (Lead)', email: 'maya.lin@stanford.edu' },
-  { label: 'Jordan (Lead)', email: 'jpatel@mit.edu' },
-  { label: 'Elena (Lead)', email: 'elena.g@berkeley.edu' },
-  { label: 'Rohan (Member)', email: 'rohan.verma@college.edu' },
-];
-
-const DEMO_USER_ACCOUNT = {
-  email: 'hacker@hacksphere.dev',
-  name: 'Alex Rivera',
-};
 
 const ADMIN_EMAIL = 'admin@hacksphere.dev';
 
@@ -96,19 +83,19 @@ export function AuthModal({
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(
     () => getAvatarsByGender('male')[0].id,
   );
-  const [isAvatarPopupOpen, setIsAvatarPopupOpen] = useState(false);
   const [rollNo, setRollNo] = useState('');
   const [branch, setBranch] = useState('');
   const [section, setSection] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
   const [regError, setRegError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!mode) {
       prevModeRef.current = null;
       setFlipDirection(0);
-      setIsAvatarPopupOpen(false);
     } else if (prevModeRef.current && prevModeRef.current !== mode) {
       setFlipDirection(mode === 'register' ? 1 : -1);
       prevModeRef.current = mode;
@@ -125,12 +112,12 @@ export function AuthModal({
     setRegName('');
     setGender('male');
     setSelectedAvatarId(getAvatarsByGender('male')[0].id);
-    setIsAvatarPopupOpen(false);
     setRollNo('');
     setBranch('');
     setSection('');
     setMobileNumber('');
     setRegEmail('');
+    setRegPassword('');
     setRegError('');
     onClose();
   };
@@ -140,44 +127,61 @@ export function AuthModal({
     onChangeMode(nextMode);
   };
 
-  const handleUseDemo = () => {
-    setLoginEmail(DEMO_USER_ACCOUNT.email);
-    setLoginPassword('demo1234');
-    setLoginError('');
-  };
-
-  const handleLoginSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleLoginSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const trimmedEmail = loginEmail.trim();
     if (!trimmedEmail || !loginPassword.trim()) {
       setLoginError('Please enter both an email and password.');
       return;
     }
 
-    const role: UserRole = trimmedEmail.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user';
-    if (role !== 'admin') {
-      const conflict = findMemberConflict(teams, trimmedEmail);
-      if (conflict) {
-        setLoginError(
-          `Access denied: Only Team Leaders can access the dashboard. ${conflict.memberName} is registered as a Team Member in ${conflict.team.teamName}.`,
-        );
-        return;
+    if (!isSupabaseConfigured) {
+      const role: UserRole = trimmedEmail.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user';
+      if (role !== 'admin') {
+        const conflict = findMemberConflict(teams, trimmedEmail);
+        if (conflict) {
+          setLoginError(
+            `Access denied: Only Team Leaders can access the dashboard. ${conflict.memberName} is registered as a Team Member in ${conflict.team.teamName}.`,
+          );
+          return;
+        }
       }
-    }
 
-    const name =
-      trimmedEmail.toLowerCase() === DEMO_USER_ACCOUNT.email
-        ? DEMO_USER_ACCOUNT.name
-        : role === 'admin'
+      const name =
+        role === 'admin'
           ? 'Event Organizer'
           : deriveNameFromEmail(trimmedEmail, role);
 
-    onLogin({
-      name,
-      email: trimmedEmail,
-      role,
-    });
-    handleCloseAll();
+      onLogin({
+        name,
+        email: trimmedEmail,
+        role,
+      });
+      handleCloseAll();
+      return;
+    }
+
+    setLoginError('');
+    setIsSubmitting(true);
+    try {
+      const result = await participantAuthService.signInTeamLeader(trimmedEmail, loginPassword);
+      if (result.session.role !== 'admin') {
+        const conflict = findMemberConflict(teams, result.session.email);
+        if (conflict) {
+          setLoginError(
+            `Access denied: Only Team Leaders can access the dashboard. ${conflict.memberName} is registered as a Team Member in ${conflict.team.teamName}.`,
+          );
+          return;
+        }
+      }
+      onLogin(result.session, result.application);
+      handleCloseAll();
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to sign in.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleGenderChange = (nextGender: UserGender) => {
@@ -188,16 +192,23 @@ export function AuthModal({
     }
   };
 
-  const handleRegisterSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleRegisterSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (
       !regName.trim() ||
       !rollNo.trim() ||
       !branch.trim() ||
       !section.trim() ||
       !mobileNumber.trim() ||
-      !regEmail.trim()
+      !regEmail.trim() ||
+      !regPassword.trim()
     ) {
+      return;
+    }
+
+    if (regPassword.length < 6) {
+      setRegError('Password must be at least 6 characters.');
       return;
     }
 
@@ -211,19 +222,28 @@ export function AuthModal({
     }
 
     setRegError('');
-    setUserAvatar(trimmedEmail, selectedAvatarId);
-
-    onSubmitApplication({
-      name: regName.trim(),
-      gender,
-      avatarId: selectedAvatarId,
-      rollNo: rollNo.trim(),
-      branch: branch.trim(),
-      section: section.trim(),
-      mobileNumber: mobileNumber.trim(),
-      email: trimmedEmail,
-    });
-    handleCloseAll();
+    setIsSubmitting(true);
+    try {
+      const payload: RegistrationPayload = {
+        name: regName.trim(),
+        gender,
+        avatarId: selectedAvatarId,
+        rollNo: rollNo.trim(),
+        branch: branch.trim(),
+        section: section.trim(),
+        mobileNumber: mobileNumber.trim(),
+        email: trimmedEmail,
+        password: regPassword,
+      };
+      const result = await participantAuthService.signUpTeamLeader(payload);
+      setUserAvatar(result.application.email, result.application.avatarId ?? selectedAvatarId);
+      onSubmitApplication(result.application);
+      handleCloseAll();
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : 'Unable to register right now.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -276,25 +296,16 @@ export function AuthModal({
 
             <form onSubmit={handleLoginSubmit} className="flex w-full flex-col gap-2.5">
               <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label htmlFor="login-email" className="text-xs font-medium text-[#aaa]">
-                    Email
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleUseDemo}
-                    className="text-xs font-medium text-white underline-offset-2 hover:underline cursor-pointer"
-                  >
-                    Use demo lead
-                  </button>
-                </div>
+                <label htmlFor="login-email" className="mb-1 block text-xs font-medium text-[#aaa]">
+                  Email
+                </label>
                 <input
                   id="login-email"
                   type="email"
                   required
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="hacker@hacksphere.dev"
+                  placeholder="leader@college.edu"
                   className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
                 />
               </div>
@@ -309,44 +320,31 @@ export function AuthModal({
                   required
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="Enter password (demo1234)"
+                  placeholder="Enter your password"
                   className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
                 />
-              </div>
-
-              <div>
-                <p className="mb-1.5 text-[11px] font-medium text-[#777]">
-                  Quick sign-in (Team Leads allowed · Members blocked):
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_USER_ACCOUNTS.map((acct) => (
-                    <button
-                      key={acct.email}
-                      type="button"
-                      onClick={() => {
-                        setLoginEmail(acct.email);
-                        setLoginPassword('demo1234');
-                        setLoginError('');
-                      }}
-                      className={`rounded border px-2 py-1 text-[11px] transition cursor-pointer ${
-                        loginEmail === acct.email
-                          ? 'border-[#ededed] bg-[#1a1a1a] text-white'
-                          : 'border-[#333] bg-black text-[#aaa] hover:border-[#666] hover:text-white'
-                      }`}
-                    >
-                      {acct.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               {loginError && <p className="text-xs font-medium text-rose-400">{loginError}</p>}
 
               <button
                 type="submit"
-                className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
+                disabled={isSubmitting}
+                className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white disabled:opacity-60 cursor-pointer"
               >
-                Sign In
+                {isSubmitting ? 'Signing In...' : 'Sign In'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginEmail('leader.demo@college.edu');
+                  setLoginPassword('demo1234');
+                  setLoginError('');
+                }}
+                className="w-full rounded-md border border-[#333] bg-black py-2 text-xs font-semibold text-[#ccc] transition hover:border-[#666] hover:text-white cursor-pointer"
+              >
+                Fill Demo Login
               </button>
 
               <button
@@ -517,6 +515,22 @@ export function AuthModal({
               </div>
 
               <div>
+                <label htmlFor="modal-reg-password" className="mb-1 block text-xs font-medium text-[#aaa]">
+                  Password
+                </label>
+                <input
+                  id="modal-reg-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="Create a password (min 6 chars)"
+                  className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                />
+              </div>
+
+              <div>
                 <span className="mb-1 block text-xs font-medium text-[#aaa]">Gender</span>
                 <div className="grid grid-cols-2 gap-2">
                   {(['male', 'female'] as const).map((g) => {
@@ -545,42 +559,33 @@ export function AuthModal({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-[#222] bg-black px-3 py-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ProfileAvatar
-                    avatarId={selectedAvatarId}
-                    name={
-                      getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                      'Profile Pic'
-                    }
-                    size="sm"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#888]">
-                      Profile Pic
-                    </p>
-                    <p className="truncate text-xs font-semibold text-white">
-                      {getAvatarsByGender(gender).find((p) => p.id === selectedAvatarId)?.label ??
-                        getAvatarsByGender(gender)[0].label}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsAvatarPopupOpen(true)}
-                  className="shrink-0 rounded-md border border-[#333] bg-[#121212] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:border-[#666] hover:bg-[#1a1a1a] cursor-pointer"
-                >
-                  Choose Pic
-                </button>
-              </div>
-
               {regError && <p className="text-xs font-medium text-rose-400">{regError}</p>}
 
               <button
                 type="submit"
-                className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
+                disabled={isSubmitting}
+                className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white disabled:opacity-60 cursor-pointer"
               >
-                Submit &amp; Go to Team Lead Dashboard
+                {isSubmitting ? 'Creating Account...' : 'Submit & Go to Team Lead Dashboard'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const tag = Math.floor(100 + Math.random() * 900);
+                  setRegName('Alex Rivera');
+                  setRollNo(`22CS${tag}`);
+                  setBranch('CSE');
+                  setSection('A');
+                  setMobileNumber(`9876543${tag}`);
+                  setRegEmail(`leader${tag}@college.edu`);
+                  setRegPassword('demo1234');
+                  handleGenderChange('male');
+                  setRegError('');
+                }}
+                className="w-full rounded-md border border-[#333] bg-black py-2 text-xs font-semibold text-[#ccc] transition hover:border-[#666] hover:text-white cursor-pointer"
+              >
+                Fill Demo Details
               </button>
             </form>
 
@@ -606,14 +611,6 @@ export function AuthModal({
         )}
       </AnimatePresence>
       </div>
-
-      <AvatarPickerModal
-        isOpen={mode === 'register' && isAvatarPopupOpen}
-        gender={gender}
-        selectedAvatarId={selectedAvatarId}
-        onSelect={(nextAvatarId) => setSelectedAvatarId(nextAvatarId)}
-        onClose={() => setIsAvatarPopupOpen(false)}
-      />
     </div>
   );
 }

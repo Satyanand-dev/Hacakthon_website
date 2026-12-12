@@ -571,12 +571,12 @@ export const CardShuffleDeck = forwardRef<HTMLDivElement, CardShuffleDeckProps>(
 
       if (!interactive) return;
       if (
-        info.offset.x < -50 ||
+        info.offset.x < -45 ||
         info.offset.y > 50 ||
-        info.velocity.x < -280
+        info.velocity.x < -240
       ) {
         shuffleNextManual();
-      } else if (info.offset.x > 65 || info.velocity.x > 320) {
+      } else if (info.offset.x > 45 || info.velocity.x > 240) {
         shufflePrevManual();
       }
     };
@@ -615,7 +615,7 @@ export const CardShuffleDeck = forwardRef<HTMLDivElement, CardShuffleDeckProps>(
         onFocus={handleFocus}
         onBlur={handleBlur}
         className={cn(
-          "relative flex h-[380px] w-full max-w-[440px] items-center justify-center rounded-3xl outline-none sm:h-[420px]",
+          "relative flex h-[430px] w-full max-w-[520px] items-center justify-center rounded-3xl outline-none sm:h-[480px]",
           interactive && focusRingClass,
           className
         )}
@@ -627,7 +627,7 @@ export const CardShuffleDeck = forwardRef<HTMLDivElement, CardShuffleDeckProps>(
             : ""}
         </span>
 
-        <div className="relative h-[276px] w-[200px] sm:h-[312px] sm:w-[228px]">
+        <div className="relative h-[324px] w-[240px] sm:h-[368px] sm:w-[272px]">
           {order.map((cardIdx, posInOrder) => {
             const card = deckCards[cardIdx];
             if (!card) return null;
@@ -695,8 +695,8 @@ export const CardShuffleDeck = forwardRef<HTMLDivElement, CardShuffleDeckProps>(
                 dragElastic={0.18}
                 dragConstraints={{
                   left: -200,
-                  right: 110,
-                  top: -50,
+                  right: 200,
+                  top: -60,
                   bottom: 150,
                 }}
                 onPointerDown={isFront ? handlePointerDown : undefined}

@@ -13,6 +13,7 @@ export type UserGender = 'male' | 'female';
 export interface RegistrationPayload {
   name: string;
   email: string;
+  password?: string;
   gender?: UserGender;
   branch?: string;
   section?: string;
@@ -50,6 +51,7 @@ export interface TeamMember {
   id: string;
   name: string;
   email?: string;
+  gender?: UserGender;
   rollNo: string;
   branchSection: string;
   role: string;
