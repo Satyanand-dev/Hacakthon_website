@@ -63,7 +63,7 @@ export function UserCertificateSection({
       label: 'Team Formation',
       shortStatus: isTeamDone ? 'Formed' : 'Pending',
       rawDone: isTeamDone,
-      targetSection: 'team',
+      targetSection: 'overview',
     },
     {
       label: 'Problem Statement',

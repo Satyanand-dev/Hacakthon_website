@@ -6,10 +6,12 @@ import { Hero } from './components/Hero';
 import { PrizesAndFaq } from './components/PrizesAndFaq';
 import { ProtectedAdminRoute } from './components/ProtectedAdminRoute';
 import { RoleDashboard } from './components/RoleDashboard';
-import { Schedule } from './components/Schedule';
 import { Tracks } from './components/Tracks';
+import ScrollTimeline, { type Milestone } from './components/ui/scroll-timeline';
 import { ToastProvider } from './components/ui/toast';
+import { type ManualMemberPayload } from './components/dashboard/UserTeamSection';
 import { UserDashboard } from './components/UserDashboard';
+import { findMemberConflict, findTeamForParticipant } from './utils/teamAccess';
 import { AdminAuthProvider, useAdminAuth } from './contexts/AdminAuthContext';
 import { ThemeProvider as AdminThemeProvider } from './contexts/ThemeContext';
 import { TimerProvider } from './contexts/TimerContext';
@@ -26,6 +28,7 @@ import { TeamsPage } from './pages/admin/TeamsPage';
 import { TimerPage } from './pages/admin/TimerPage';
 import { WinnersPage } from './pages/admin/WinnersPage';
 import {
+  EVENT_INFO,
   INITIAL_APPLICATIONS,
   INITIAL_TEAMS,
   MAX_TEAM_SIZE,
@@ -37,17 +40,72 @@ import type {
   HackerApplication,
   RegistrationPayload,
   TeamDetails,
-  TeamInviteRequest,
-  TeamJoinRequest,
   TeamMember,
 } from './types/auth';
 
 const SESSION_STORAGE_KEY = 'hacksphere_auth_session';
 const APPLICATIONS_STORAGE_KEY = 'hacksphere_applications';
-const TEAMS_STORAGE_KEY = 'hacksphere_teams_v2';
-const JOIN_REQUESTS_STORAGE_KEY = 'hacksphere_join_requests';
-const TEAM_INVITES_STORAGE_KEY = 'hacksphere_team_invites';
+const TEAMS_STORAGE_KEY = 'hacksphere_teams_v3';
 const DASHBOARD_HASH = '#/dashboard';
+
+const EVENT_MILESTONES: Milestone[] = [
+  {
+    id: 'day1-checkin',
+    date: 'DAY 1 · 5:00 PM',
+    title: 'Check-in & Opening Keynote',
+    description:
+      'Pick up your swag kit at the Main Atrium and join the opening keynote at Auditorium A.',
+    color: '#4285F4',
+  },
+  {
+    id: 'day1-mixer',
+    date: 'DAY 1 · 7:30 PM',
+    title: 'Team Mixer & Challenge Kickoff',
+    description:
+      'Meet fellow builders over dinner, lock in your team of 4–5, and explore the track problem statements.',
+    color: '#EA4335',
+  },
+  {
+    id: 'day1-hacking',
+    date: 'DAY 1 · 8:30 PM',
+    title: 'Hacking Officially Begins',
+    description:
+      '48 hours on the clock — start prototyping with Gemini APIs, Cloud credits, and mentor guidance.',
+    color: '#FBBC05',
+  },
+  {
+    id: 'day2-workshops',
+    date: 'DAY 2 · 2:00 PM',
+    title: 'AI Workshops & Mentor Hours',
+    description:
+      'Hands-on sessions on Rapid AI Prototyping and Pitching Your MVP with Google Developer Experts.',
+    color: '#34A853',
+  },
+  {
+    id: 'day2-midnight',
+    date: 'DAY 2 · 11:59 PM',
+    title: 'Midnight Checkpoint & Fuel',
+    description:
+      'Late-night snacks, hardware lab access, and architecture reviews as teams polish their builds.',
+    color: '#4285F4',
+  },
+  {
+    id: 'day3-expo',
+    date: 'DAY 3 · 9:00 AM',
+    title: 'Submissions & Live Expo Judging',
+    description:
+      'Submit your final project, demo live at the Main Expo Floor, and present to the judging panel.',
+    color: '#EA4335',
+  },
+  {
+    id: 'day3-finals',
+    date: 'DAY 3 · 2:00 PM',
+    title: 'Finalist Demos & Awards Ceremony',
+    description:
+      'Top finalist teams pitch on the Auditorium A stage, followed by prize announcements and closing.',
+    color: '#34A853',
+  },
+];
 
 type AppPage = 'home' | 'dashboard';
 
@@ -106,21 +164,31 @@ function buildMemberFromApp(app: HackerApplication, role: string): TeamMember {
 function PublicApp() {
   const navigate = useNavigate();
   const { signIn: signInAdmin } = useAdminAuth();
-  const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
+  const [teams, setTeams] = useState<TeamDetails[]>(() =>
+    loadJsonArray(TEAMS_STORAGE_KEY, INITIAL_TEAMS),
+  );
+  const [session, setSession] = useState<AuthSession | null>(() => {
+    const saved = loadSavedSession();
+    if (saved && saved.role === 'user' && findMemberConflict(loadJsonArray(TEAMS_STORAGE_KEY, INITIAL_TEAMS), saved.email)) {
+      return null;
+    }
+    return saved;
+  });
   const [page, setPage] = useState<AppPage>(() =>
     window.location.hash === DASHBOARD_HASH && loadSavedSession() ? 'dashboard' : 'home',
   );
   const [applications, setApplications] = useState<HackerApplication[]>(() => loadApplications());
-  const [teams, setTeams] = useState<TeamDetails[]>(() =>
-    loadJsonArray(TEAMS_STORAGE_KEY, INITIAL_TEAMS),
-  );
-  const [joinRequests, setJoinRequests] = useState<TeamJoinRequest[]>(() =>
-    loadJsonArray(JOIN_REQUESTS_STORAGE_KEY, []),
-  );
-  const [teamInvites, setTeamInvites] = useState<TeamInviteRequest[]>(() =>
-    loadJsonArray(TEAM_INVITES_STORAGE_KEY, []),
-  );
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode | null>(null);
+
+  useEffect(() => {
+    setApplications((prev) => {
+      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
+      const missing = INITIAL_APPLICATIONS.filter(
+        (app) => !existingEmails.has(app.email.toLowerCase()),
+      );
+      return missing.length > 0 ? [...prev, ...missing] : prev;
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -135,12 +203,32 @@ function PublicApp() {
   }, [session]);
 
   useEffect(() => {
+    setApplications((prev) => {
+      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
+      const missing = INITIAL_APPLICATIONS.filter(
+        (app) => !existingEmails.has(app.email.toLowerCase()),
+      );
+      return missing.length > 0 ? [...prev, ...missing] : prev;
+    });
+  }, []);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(APPLICATIONS_STORAGE_KEY, JSON.stringify(applications));
     } catch {
       // Ignore storage failures
     }
   }, [applications]);
+
+  useEffect(() => {
+    setApplications((prev) => {
+      const existingEmails = new Set(prev.map((app) => app.email.toLowerCase()));
+      const missing = INITIAL_APPLICATIONS.filter(
+        (app) => !existingEmails.has(app.email.toLowerCase()),
+      );
+      return missing.length > 0 ? [...prev, ...missing] : prev;
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -151,20 +239,11 @@ function PublicApp() {
   }, [teams]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(JOIN_REQUESTS_STORAGE_KEY, JSON.stringify(joinRequests));
-    } catch {
-      // Ignore storage failures
+    if (session?.role === 'user' && findMemberConflict(teams, session.email)) {
+      setSession(null);
+      setPage('home');
     }
-  }, [joinRequests]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(TEAM_INVITES_STORAGE_KEY, JSON.stringify(teamInvites));
-    } catch {
-      // Ignore storage failures
-    }
-  }, [teamInvites]);
+  }, [session, teams]);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -204,6 +283,27 @@ function PublicApp() {
     );
   };
 
+  const ensureLeaderApplication = (nextSession: AuthSession) => {
+    setApplications((prev) => {
+      const exists = prev.some(
+        (app) => app.email.toLowerCase() === nextSession.email.toLowerCase(),
+      );
+      if (exists) return prev;
+      const newApp: HackerApplication = {
+        id: `app-${Date.now()}`,
+        name: nextSession.name,
+        email: nextSession.email,
+        status: 'approved',
+        submittedAt: new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+      };
+      return [newApp, ...prev];
+    });
+  };
+
   const handleSaveRegistration = (data: RegistrationPayload, redirectToUserDashboard = false) => {
     const newApp: HackerApplication = {
       id: `app-${Date.now()}`,
@@ -235,6 +335,9 @@ function PublicApp() {
     });
 
     if (redirectToUserDashboard) {
+      if (findMemberConflict(teams, data.email, data.rollNo)) {
+        return;
+      }
       setSession({
         name: data.name,
         email: data.email,
@@ -261,32 +364,63 @@ function PublicApp() {
     setTeams((prev) => [newTeam, ...prev]);
   };
 
-  const handleCreateDemoTeam = () => {
-    if (!currentUserApplication) return;
-    const alreadyInTeam = teams.some((t) =>
-      t.members.some(
-        (m) => m.email?.toLowerCase() === currentUserApplication.email.toLowerCase(),
+  const handleAddTeamMember = (teamCode: string, member: ManualMemberPayload): string | null => {
+    const targetTeam = teams.find((t) => t.teamCode === teamCode);
+    if (!targetTeam) return 'Team not found.';
+    if (targetTeam.members.length >= MAX_TEAM_SIZE) {
+      return `Team has already reached ${MAX_TEAM_SIZE}/${MAX_TEAM_SIZE} members.`;
+    }
+
+    const conflictTeam = findTeamForParticipant(teams, member.email, member.rollNo);
+    if (conflictTeam) {
+      return conflictTeam.teamCode === teamCode
+        ? `${member.name} (or this email/roll no) is already in your team.`
+        : `${member.name} (or this email/roll no) is already part of ${conflictTeam.teamName}.`;
+    }
+
+    const branchSection = [member.branch, member.section ? `Sec ${member.section}` : '']
+      .filter(Boolean)
+      .join(' - ');
+
+    const newMember: TeamMember = {
+      id: `mem-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: member.name,
+      email: member.email,
+      rollNo: member.rollNo,
+      branchSection: branchSection || 'N/A',
+      role: member.role || 'Member',
+    };
+
+    setTeams((prev) =>
+      prev.map((team) =>
+        team.teamCode === teamCode ? { ...team, members: [...team.members, newMember] } : team,
       ),
     );
-    if (alreadyInTeam) return;
+    return null;
+  };
 
-    const assignedEmails = new Set(
-      teams.flatMap((t) =>
-        t.members.map((m) => m.email?.toLowerCase()).filter((e): e is string => Boolean(e)),
-      ),
+  const handleAddDemoMembers = (teamCode: string): number => {
+    const targetTeam = teams.find((t) => t.teamCode === teamCode);
+    if (!targetTeam || targetTeam.members.length >= MAX_TEAM_SIZE) return 0;
+
+    const targetCount =
+      targetTeam.members.length < MIN_TEAM_SIZE
+        ? MIN_TEAM_SIZE
+        : Math.min(MAX_TEAM_SIZE, targetTeam.members.length + 1);
+    const needed = targetCount - targetTeam.members.length;
+    if (needed <= 0) return 0;
+
+    const demoRoles = ['Frontend', 'Backend', 'UI / UX', 'AI / ML'];
+    const freeApplicants = applications.filter(
+      (app) => !findTeamForParticipant(teams, app.email, app.rollNo),
     );
-    assignedEmails.add(currentUserApplication.email.toLowerCase());
 
-    const freeParticipants = applications.filter(
-      (app) => !assignedEmails.has(app.email.toLowerCase()),
-    );
-
-    const demoMembers: TeamMember[] = [
-      buildMemberFromApp(currentUserApplication, 'Team Lead'),
-      ...freeParticipants
-        .slice(0, MIN_TEAM_SIZE - 1)
-        .map((app) => buildMemberFromApp(app, 'Member')),
-    ];
+    const addedMembers: TeamMember[] = [];
+    for (const app of freeApplicants) {
+      if (addedMembers.length >= needed) break;
+      const role = demoRoles[(targetTeam.members.length + addedMembers.length - 1) % demoRoles.length] ?? 'Member';
+      addedMembers.push(buildMemberFromApp(app, role));
+    }
 
     const fallbackPeers: TeamMember[] = [
       {
@@ -295,7 +429,7 @@ function PublicApp() {
         email: 'rohan.demo@college.edu',
         rollNo: '22CS301',
         branchSection: 'CSE - Sec A',
-        role: 'Member',
+        role: 'Frontend',
       },
       {
         id: `demo-mem-2-${Date.now()}`,
@@ -303,7 +437,7 @@ function PublicApp() {
         email: 'diya.demo@college.edu',
         rollNo: '22CS302',
         branchSection: 'CSE - Sec B',
-        role: 'Member',
+        role: 'Backend',
       },
       {
         id: `demo-mem-3-${Date.now()}`,
@@ -311,286 +445,47 @@ function PublicApp() {
         email: 'karthik.demo@college.edu',
         rollNo: '22IT303',
         branchSection: 'IT - Sec A',
-        role: 'Member',
+        role: 'UI / UX',
+      },
+      {
+        id: `demo-mem-4-${Date.now()}`,
+        name: 'Meera Iyer',
+        email: 'meera.demo@college.edu',
+        rollNo: '22EC304',
+        branchSection: 'ECE - Sec B',
+        role: 'AI / ML',
       },
     ];
 
-    while (demoMembers.length < MIN_TEAM_SIZE && fallbackPeers.length > 0) {
-      const next = fallbackPeers.shift();
-      if (next) demoMembers.push(next);
-    }
-
-    const teamCode = `HS-${Math.floor(1000 + Math.random() * 9000)}`;
-    const demoTeam: TeamDetails = {
-      teamName: 'Demo Squad',
-      teamCode,
-      leadEmail: currentUserApplication.email,
-      isFormed: true,
-      members: demoMembers,
-    };
-    setTeams((prev) => [demoTeam, ...prev]);
-  };
-
-  const handleSendJoinRequest = (teamCode: string): string | null => {
-    if (!currentUserApplication) return 'Complete registration first.';
-    const target = teams.find((t) => t.teamCode.toLowerCase() === teamCode.toLowerCase());
-    if (!target) return 'Selected team was not found.';
-    if (target.members.length >= MAX_TEAM_SIZE) {
-      return `${target.teamName} already has ${MAX_TEAM_SIZE}/${MAX_TEAM_SIZE} members.`;
-    }
-
-    const alreadyPending = joinRequests.some(
-      (req) =>
-        req.teamCode === target.teamCode &&
-        req.applicantEmail.toLowerCase() === currentUserApplication.email.toLowerCase() &&
-        req.status === 'pending',
-    );
-    if (alreadyPending) {
-      return `You already have a pending join request for ${target.teamName}.`;
-    }
-
-    const branchSection = [
-      currentUserApplication.branch,
-      currentUserApplication.section ? `Sec ${currentUserApplication.section}` : '',
-    ]
-      .filter(Boolean)
-      .join(' - ');
-
-    const request: TeamJoinRequest = {
-      id: `jr-${Date.now()}`,
-      teamCode: target.teamCode,
-      teamName: target.teamName,
-      applicantName: currentUserApplication.name,
-      applicantEmail: currentUserApplication.email,
-      applicantRollNo: currentUserApplication.rollNo || 'N/A',
-      applicantBranchSection: branchSection || 'N/A',
-      status: 'pending',
-      createdAt: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-    };
-
-    setJoinRequests((prev) => [
-      request,
-      ...prev.filter(
-        (req) =>
-          !(
-            req.teamCode === target.teamCode &&
-            req.applicantEmail.toLowerCase() === currentUserApplication.email.toLowerCase()
-          ),
-      ),
-    ]);
-    return null;
-  };
-
-  const handleCancelJoinRequest = (requestId: string) => {
-    setJoinRequests((prev) => prev.filter((req) => req.id !== requestId));
-  };
-
-  const handleRespondJoinRequest = (requestId: string, accept: boolean) => {
-    const req = joinRequests.find((item) => item.id === requestId);
-    if (!req) return;
-
-    if (!accept) {
-      setJoinRequests((prev) =>
-        prev.map((item) => (item.id === requestId ? { ...item, status: 'declined' } : item)),
+    for (const peer of fallbackPeers) {
+      if (addedMembers.length >= needed) break;
+      const alreadyInTeams = Boolean(findTeamForParticipant(teams, peer.email, peer.rollNo));
+      const alreadyQueued = addedMembers.some(
+        (m) => m.email?.toLowerCase() === peer.email?.toLowerCase(),
       );
-      return;
+      if (!alreadyInTeams && !alreadyQueued) {
+        addedMembers.push(peer);
+      }
     }
+
+    if (addedMembers.length === 0) return 0;
 
     setTeams((prev) =>
-      prev.map((team) => {
-        if (team.teamCode !== req.teamCode || team.members.length >= MAX_TEAM_SIZE) return team;
-        const alreadyMember = team.members.some(
-          (m) => m.email?.toLowerCase() === req.applicantEmail.toLowerCase(),
-        );
-        if (alreadyMember) return team;
-        const nextMembers = [
-          ...team.members,
-          {
-            id: `mem-${Date.now()}`,
-            name: req.applicantName,
-            email: req.applicantEmail,
-            rollNo: req.applicantRollNo,
-            branchSection: req.applicantBranchSection,
-            role: 'Member',
-          },
-        ];
-        return {
-          ...team,
-          isFormed: team.isFormed || nextMembers.length >= MIN_TEAM_SIZE,
-          members: nextMembers,
-        };
-      }),
-    );
-
-    setJoinRequests((prev) =>
-      prev.map((item) => (item.id === requestId ? { ...item, status: 'accepted' } : item)),
-    );
-  };
-
-  const handleSendTeamInvite = (
-    teamCode: string,
-    target: { name: string; email: string; rollNo: string },
-  ): string | null => {
-    if (!currentUserApplication) return 'Complete registration first.';
-    const team = teams.find((t) => t.teamCode === teamCode);
-    if (!team) return 'Team not found.';
-    const pendingInvitesForTeam = teamInvites.filter(
-      (inv) => inv.teamCode === teamCode && inv.status === 'pending',
-    ).length;
-    if (team.members.length + pendingInvitesForTeam >= MAX_TEAM_SIZE) {
-      return `Team has already reached ${MAX_TEAM_SIZE}/${MAX_TEAM_SIZE} members/invites.`;
-    }
-
-    const alreadyMember = team.members.some(
-      (m) =>
-        (target.email && m.email?.toLowerCase() === target.email.toLowerCase()) ||
-        (target.rollNo && m.rollNo.toLowerCase() === target.rollNo.toLowerCase()),
-    );
-    if (alreadyMember) return `${target.name} is already a member of this team.`;
-
-    const alreadyInvited = teamInvites.some(
-      (inv) =>
-        inv.teamCode === teamCode &&
-        inv.status === 'pending' &&
-        ((target.email && inv.targetEmail.toLowerCase() === target.email.toLowerCase()) ||
-          inv.targetName.toLowerCase() === target.name.toLowerCase()),
-    );
-    if (alreadyInvited) return `An invitation is already pending for ${target.name}.`;
-
-    const invite: TeamInviteRequest = {
-      id: `inv-${Date.now()}`,
-      teamCode: team.teamCode,
-      teamName: team.teamName,
-      invitedByName: currentUserApplication.name,
-      targetName: target.name,
-      targetEmail: target.email,
-      targetRollNo: target.rollNo,
-      status: 'pending',
-      createdAt: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-    };
-
-    setTeamInvites((prev) => [
-      invite,
-      ...prev.filter(
-        (inv) =>
-          !(
-            inv.teamCode === teamCode &&
-            inv.targetEmail.toLowerCase() === target.email.toLowerCase()
-          ),
+      prev.map((team) =>
+        team.teamCode === teamCode
+          ? { ...team, members: [...team.members, ...addedMembers] }
+          : team,
       ),
-    ]);
-    return null;
-  };
-
-  const handleCancelTeamInvite = (inviteId: string) => {
-    setTeamInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
-  };
-
-  const handleRespondTeamInvite = (inviteId: string, accept: boolean) => {
-    const invite = teamInvites.find((item) => item.id === inviteId);
-    if (!invite || !currentUserApplication) return;
-
-    if (!accept) {
-      setTeamInvites((prev) =>
-        prev.map((item) => (item.id === inviteId ? { ...item, status: 'declined' } : item)),
-      );
-      return;
-    }
-
-    setTeams((prev) =>
-      prev.map((team) => {
-        if (team.teamCode !== invite.teamCode || team.members.length >= MAX_TEAM_SIZE) return team;
-        const alreadyMember = team.members.some(
-          (m) => m.email?.toLowerCase() === currentUserApplication.email.toLowerCase(),
-        );
-        if (alreadyMember) {
-          return { ...team, isFormed: team.isFormed || team.members.length >= MIN_TEAM_SIZE };
-        }
-        const nextMembers = [...team.members, buildMemberFromApp(currentUserApplication, 'Member')];
-        return {
-          ...team,
-          isFormed: team.isFormed || nextMembers.length >= MIN_TEAM_SIZE,
-          members: nextMembers,
-        };
-      }),
     );
-
-    setTeamInvites((prev) =>
-      prev.map((item) => (item.id === inviteId ? { ...item, status: 'accepted' } : item)),
-    );
+    return addedMembers.length;
   };
 
   const handleUpdateTeam = (nextTeam: TeamDetails) => {
-    const activeEmails = new Set(
-      nextTeam.members.map((m) => m.email?.toLowerCase()).filter(Boolean) as string[],
-    );
     setTeams((prev) => prev.map((t) => (t.teamCode === nextTeam.teamCode ? nextTeam : t)));
-    setJoinRequests((prev) =>
-      prev.filter(
-        (req) =>
-          !(
-            req.teamCode === nextTeam.teamCode &&
-            req.status === 'accepted' &&
-            !activeEmails.has(req.applicantEmail.toLowerCase())
-          ),
-      ),
-    );
-    setTeamInvites((prev) =>
-      prev.filter(
-        (inv) =>
-          !(
-            inv.teamCode === nextTeam.teamCode &&
-            inv.status === 'accepted' &&
-            !activeEmails.has(inv.targetEmail.toLowerCase())
-          ),
-      ),
-    );
   };
 
-  const handleLeaveTeam = (teamCode: string) => {
-    if (!currentUserApplication) return;
-    const myEmail = currentUserApplication.email.toLowerCase();
-    const currentTeam = teams.find((t) => t.teamCode === teamCode);
-    const willBeEmpty =
-      currentTeam?.members.filter((m) => m.email?.toLowerCase() !== myEmail).length === 0;
-
-    setTeams((prev) =>
-      prev
-        .map((team) => {
-          if (team.teamCode !== teamCode) return team;
-          const remaining = team.members.filter((m) => m.email?.toLowerCase() !== myEmail);
-          if (remaining.length === 0) return null;
-          const nextLeadEmail =
-            team.leadEmail.toLowerCase() === myEmail
-              ? remaining[0].email || team.leadEmail
-              : team.leadEmail;
-          return {
-            ...team,
-            leadEmail: nextLeadEmail,
-            members: remaining.map((m, idx) =>
-              idx === 0 && team.leadEmail.toLowerCase() === myEmail
-                ? { ...m, role: 'Team Lead' }
-                : m,
-            ),
-          };
-        })
-        .filter((t): t is TeamDetails => t !== null),
-    );
-
-    setJoinRequests((prev) =>
-      prev.filter((req) =>
-        willBeEmpty
-          ? req.teamCode !== teamCode
-          : !(req.teamCode === teamCode && req.applicantEmail.toLowerCase() === myEmail),
-      ),
-    );
-    setTeamInvites((prev) =>
-      prev.filter((inv) =>
-        willBeEmpty
-          ? inv.teamCode !== teamCode
-          : !(inv.teamCode === teamCode && inv.targetEmail.toLowerCase() === myEmail),
-      ),
-    );
+  const handleDisbandTeam = (teamCode: string) => {
+    setTeams((prev) => prev.filter((team) => team.teamCode !== teamCode));
   };
 
   const isDashboardView = page === 'dashboard' && session !== null;
@@ -620,21 +515,14 @@ function PublicApp() {
             existingApplication={currentUserApplication}
             allApplications={applications}
             teams={teams}
-            joinRequests={joinRequests}
-            teamInvites={teamInvites}
             onSubmitRegistration={(payload) => {
               handleSaveRegistration(payload, true);
             }}
             onCreateTeam={handleCreateTeam}
-            onCreateDemoTeam={handleCreateDemoTeam}
-            onSendJoinRequest={handleSendJoinRequest}
-            onCancelJoinRequest={handleCancelJoinRequest}
-            onRespondJoinRequest={handleRespondJoinRequest}
-            onSendTeamInvite={handleSendTeamInvite}
-            onCancelTeamInvite={handleCancelTeamInvite}
-            onRespondTeamInvite={handleRespondTeamInvite}
+            onAddTeamMember={handleAddTeamMember}
+            onAddDemoMembers={handleAddDemoMembers}
             onUpdateTeam={handleUpdateTeam}
-            onLeaveTeam={handleLeaveTeam}
+            onDisbandTeam={handleDisbandTeam}
             onLogout={handleLogout}
           />
         )
@@ -649,8 +537,21 @@ function PublicApp() {
               onOpenRegister={() => setAuthModalMode('register')}
               onOpenDashboard={() => navigateTo('dashboard')}
             />
+            <section
+              id="timeline-flow"
+              className="w-full border-t border-b border-white/10 bg-[#0d111a] py-20 text-white sm:py-28"
+            >
+              <div className="mx-auto mb-8 max-w-4xl px-4 text-center sm:mb-12">
+                <p className="font-mono text-xs tracking-[0.24em] text-[#4285F4] uppercase">
+                  {EVENT_INFO.dates} · 48 Hours
+                </p>
+                <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-5xl">
+                  Event Timeline Flow
+                </h2>
+              </div>
+              <ScrollTimeline milestones={EVENT_MILESTONES} />
+            </section>
             <Tracks />
-            <Schedule />
             <PrizesAndFaq />
           </main>
           <Footer />
@@ -659,6 +560,7 @@ function PublicApp() {
 
       <AuthModal
         mode={authModalMode}
+        teams={teams}
         onChangeMode={(nextMode) => setAuthModalMode(nextMode)}
         onClose={() => setAuthModalMode(null)}
         onLogin={(nextSession) => {
@@ -666,6 +568,10 @@ function PublicApp() {
             void handleDirectAdminPanel();
             return;
           }
+          if (findMemberConflict(teams, nextSession.email)) {
+            return;
+          }
+          ensureLeaderApplication(nextSession);
           setSession(nextSession);
           navigateTo('dashboard');
         }}

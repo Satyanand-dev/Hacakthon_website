@@ -12,7 +12,7 @@ export function PrizesAndFaq() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="faq" className="bg-black py-20">
+    <section id="faq" className="border-b border-white/10 bg-[#0d111a] py-20 sm:py-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="grid gap-14 lg:grid-cols-12">
           <div className="lg:col-span-5">

@@ -1,97 +1,95 @@
 import {
+  Camera,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Copy,
-  LogOut,
-  Pencil,
+  Lock,
+  Mail,
+  Phone,
   Plus,
   Search,
-  Send,
+  ShieldCheck,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { DotMatrixBackground } from '@/components/ui/modern-login-signup';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { launchConfetti } from '@/utils/confetti';
+import { findTeamForParticipant } from '@/utils/teamAccess';
 import { MAX_TEAM_SIZE, MIN_TEAM_SIZE } from '../../data/hackathonData';
-import type {
-  HackerApplication,
-  TeamDetails,
-  TeamInviteRequest,
-  TeamJoinRequest,
-} from '../../types/auth';
+import type { HackerApplication, TeamDetails, TeamMember } from '../../types/auth';
+
+export interface ManualMemberPayload {
+  name: string;
+  rollNo: string;
+  branch: string;
+  section: string;
+  email: string;
+  role: string;
+}
 
 interface UserTeamSectionProps {
   currentUser: HackerApplication;
   myTeam: TeamDetails | null;
   allApplications: HackerApplication[];
   availableTeams: TeamDetails[];
-  myJoinRequests: TeamJoinRequest[];
-  incomingJoinRequests: TeamJoinRequest[];
-  myIncomingInvites: TeamInviteRequest[];
-  sentTeamInvites: TeamInviteRequest[];
   onCreateTeam: (teamName: string) => void;
-  onCreateDemoTeam: () => void;
-  onSendJoinRequest: (teamCode: string) => string | null;
-  onCancelJoinRequest: (requestId: string) => void;
-  onRespondJoinRequest: (requestId: string, accept: boolean) => void;
-  onSendTeamInvite: (
-    teamCode: string,
-    target: { name: string; email: string; rollNo: string },
-  ) => string | null;
-  onCancelTeamInvite: (inviteId: string) => void;
-  onRespondTeamInvite: (inviteId: string, accept: boolean) => void;
+  onAddTeamMember: (teamCode: string, member: ManualMemberPayload) => string | null;
+  onAddDemoMembers: (teamCode: string) => number;
   onUpdateTeam: (nextTeam: TeamDetails) => void;
-  onLeaveTeam: (teamCode: string) => void;
+  onDisbandTeam: (teamCode: string) => void;
 }
+
+const ROLE_OPTIONS = ['Member', 'Frontend', 'Backend', 'Full Stack', 'UI / UX', 'AI / ML'];
 
 export function UserTeamSection({
   currentUser,
   myTeam,
   allApplications,
   availableTeams,
-  myJoinRequests,
-  incomingJoinRequests,
-  myIncomingInvites,
-  sentTeamInvites,
   onCreateTeam,
-  onCreateDemoTeam,
-  onSendJoinRequest,
-  onCancelJoinRequest,
-  onRespondJoinRequest,
-  onSendTeamInvite,
-  onCancelTeamInvite,
-  onRespondTeamInvite,
+  onAddTeamMember,
+  onAddDemoMembers,
   onUpdateTeam,
-  onLeaveTeam,
+  onDisbandTeam,
 }: UserTeamSectionProps) {
-  const [mode, setMode] = useState<'join' | 'create'>('join');
-  const [joinQuery, setJoinQuery] = useState('');
-  const [joinFeedback, setJoinFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    null,
-  );
-
   const [newTeamName, setNewTeamName] = useState('');
-
-  const [isEditingTeam, setIsEditingTeam] = useState(false);
   const [editTeamName, setEditTeamName] = useState(myTeam?.teamName ?? '');
 
+  const [addMode, setAddMode] = useState<'manual' | 'search'>('manual');
   const [memberSearch, setMemberSearch] = useState('');
-  const [inviteFeedback, setInviteFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    null,
-  );
+  const [memberName, setMemberName] = useState('');
+  const [memberRollNo, setMemberRollNo] = useState('');
+  const [memberBranch, setMemberBranch] = useState('');
+  const [memberSection, setMemberSection] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState('Member');
+  const [addFeedback, setAddFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setEditTeamName(myTeam?.teamName ?? '');
     if (!myTeam) {
-      setIsEditingTeam(false);
+      setSelectedMember(null);
     }
   }, [myTeam]);
+
+  useEffect(() => {
+    if (!selectedMember) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedMember(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedMember]);
 
   const handleCopyCode = (code: string) => {
     navigator.clipboard?.writeText(code).catch(() => {});
@@ -100,335 +98,78 @@ export function UserTeamSection({
   };
 
   /* ─────────────────────────────────────────────────────────────── */
-  /* CASE 1: USER IS NOT IN ANY TEAM                                */
+  /* CASE 1: TEAM LEADER HAS NOT CREATED A TEAM YET                 */
   /* ─────────────────────────────────────────────────────────────── */
   if (!myTeam) {
-    const filteredTeams = availableTeams.filter((t) => {
-      const q = joinQuery.trim().toLowerCase();
-      if (!q) return true;
-      return t.teamName.toLowerCase().includes(q) || t.teamCode.toLowerCase().includes(q);
-    });
-
-    const pendingInvites = myIncomingInvites.filter((inv) => inv.status === 'pending');
-
-    const handleJoinClick = (teamCode: string, teamName: string) => {
-      const err = onSendJoinRequest(teamCode);
-      if (err) {
-        setJoinFeedback({ type: 'err', text: err });
-      } else {
-        setJoinFeedback({
-          type: 'ok',
-          text: `Join request sent to ${teamName}'s Team Lead. You will join once accepted.`,
-        });
-      }
-    };
-
     const handleCreateSubmit = (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       if (!newTeamName.trim()) return;
       onCreateTeam(newTeamName.trim());
       setNewTeamName('');
-      setIsEditingTeam(true);
     };
 
     return (
-      <div className="space-y-6">
-        <div className="flex flex-col justify-between gap-3 border-b border-[#222] pb-4 sm:flex-row sm:items-center">
+      <section
+        aria-label="Team details"
+        className="space-y-4 rounded-xl border border-[#222] bg-black p-4 sm:p-5"
+      >
+        <div className="flex items-start gap-2.5 border-b border-[#222] pb-4">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#333] bg-[#121212]">
+            <Users className="h-4 w-4 text-[#ededed]" />
+          </span>
           <div>
-            <h3 className="text-lg font-bold text-white">Team Details</h3>
-            <p className="mt-1 text-xs text-[#888]">
-              You are not in a team yet. Join a team by sending a request to the Team Lead, or create
-              your own team.
+            <h4 className="text-base font-bold text-white">Team Details</h4>
+            <p className="mt-0.5 text-xs text-[#888]">
+              Only Team Leaders manage this portal. Create your team manually and add all your
+              team members directly here.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              onCreateDemoTeam();
-              launchConfetti();
-            }}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-[#333] bg-[#121212] px-3 py-2 text-xs font-semibold text-[#ededed] transition hover:border-[#666] hover:bg-[#1a1a1a] sm:self-auto cursor-pointer"
-          >
-            <Users className="h-3.5 w-3.5" />
-            Create Demo Team (4 Members)
-          </button>
         </div>
 
-        {/* Incoming Invites for this user */}
-        {pendingInvites.length > 0 && (
-          <div className="space-y-3 rounded-lg border border-[#333] bg-black p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#ededed]">
-              Team Invitations ({pendingInvites.length})
-            </p>
-            <div className="space-y-2">
-              {pendingInvites.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="flex flex-col justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] p-3.5 sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-white">
-                      {inv.teamName}{' '}
-                      <span className="ml-1.5 rounded border border-[#333] bg-black px-2 py-0.5 font-mono text-[11px] text-[#ccc]">
-                        {inv.teamCode}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#888]">
-                      Invited by {inv.invitedByName} · {inv.createdAt}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onRespondTeamInvite(inv.id, true)}
-                      className="rounded-md bg-[#ededed] px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRespondTeamInvite(inv.id, false)}
-                      className="rounded-md border border-[#333] px-3 py-1.5 text-xs font-medium text-[#aaa] transition hover:border-[#666] hover:text-white cursor-pointer"
-                    >
-                      Decline
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+        <form
+          onSubmit={handleCreateSubmit}
+          className="space-y-4 rounded-lg border border-[#222] bg-[#121212] p-4 sm:p-5"
+        >
+          <div>
+            <label htmlFor="create-team-name" className="block text-xs font-medium text-[#aaa]">
+              Team Name
+            </label>
+            <input
+              id="create-team-name"
+              type="text"
+              required
+              value={newTeamName}
+              onChange={(e) => setNewTeamName(e.target.value)}
+              placeholder="e.g. NeuralNinjas"
+              className="mt-1.5 w-full rounded-md border border-[#333] bg-black px-3.5 py-2.5 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+            />
           </div>
-        )}
 
-        {/* Two Options Switcher */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('join');
-              setJoinFeedback(null);
-            }}
-            className={`flex items-start gap-3 rounded-lg border p-4 text-left transition cursor-pointer ${
-              mode === 'join'
-                ? 'border-[#ededed] bg-[#1a1a1a] text-white'
-                : 'border-[#222] bg-black text-[#888] hover:border-[#444] hover:text-white'
-            }`}
-          >
-            <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${
-                mode === 'join' ? 'bg-[#ededed] text-black' : 'bg-[#121212] text-[#888]'
-              }`}
-            >
-              <UserPlus className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold">Join a Team</p>
-              <p className="mt-0.5 text-xs text-[#888]">Send a join request to a Team Lead</p>
-            </div>
-          </button>
+          <p className="text-xs text-[#888]">
+            You will be set as the <strong className="text-white">Team Lead</strong>. Once
+            created, add {MIN_TEAM_SIZE - 1} to {MAX_TEAM_SIZE - 1} teammates directly—members do
+            not need dashboard access.
+          </p>
 
           <button
-            type="button"
-            onClick={() => {
-              setMode('create');
-              setJoinFeedback(null);
-            }}
-            className={`flex items-start gap-3 rounded-lg border p-4 text-left transition cursor-pointer ${
-              mode === 'create'
-                ? 'border-[#ededed] bg-[#1a1a1a] text-white'
-                : 'border-[#222] bg-black text-[#888] hover:border-[#444] hover:text-white'
-            }`}
+            type="submit"
+            className="inline-flex items-center gap-2 rounded-md bg-[#ededed] px-5 py-2.5 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
           >
-            <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${
-                mode === 'create' ? 'bg-[#ededed] text-black' : 'bg-[#121212] text-[#888]'
-              }`}
-            >
-              <Plus className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold">Create a Team</p>
-              <p className="mt-0.5 text-xs text-[#888]">Create team &amp; invite teammates</p>
-            </div>
+            <Plus className="h-4 w-4" />
+            Create Team &amp; Add Members
           </button>
-        </div>
-
-        {mode === 'join' ? (
-          <div className="space-y-5 rounded-lg border border-[#222] bg-black p-5">
-            <div>
-              <label htmlFor="join-team-search" className="block text-xs font-medium text-[#aaa]">
-                Search by Team Name or Team ID
-              </label>
-              <div className="relative mt-1.5">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666]" />
-                <input
-                  id="join-team-search"
-                  type="text"
-                  value={joinQuery}
-                  onChange={(e) => {
-                    setJoinQuery(e.target.value);
-                    setJoinFeedback(null);
-                  }}
-                  placeholder="e.g. ByteBuilders or HS-1042"
-                  className="w-full rounded-md border border-[#333] bg-[#121212] py-2.5 pl-9 pr-3.5 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {joinFeedback && (
-              <p
-                className={`text-xs font-medium ${
-                  joinFeedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'
-                }`}
-              >
-                {joinFeedback.text}
-              </p>
-            )}
-
-            <div className="space-y-2">
-              {filteredTeams.length === 0 ? (
-                <p className="text-xs text-[#666]">No matching teams found.</p>
-              ) : (
-                filteredTeams.map((t) => {
-                  const isFull = t.members.length >= MAX_TEAM_SIZE;
-                  const existingReq = myJoinRequests.find(
-                    (r) => r.teamCode === t.teamCode && r.status === 'pending',
-                  );
-                  return (
-                    <div
-                      key={t.teamCode}
-                      className="flex flex-col justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] px-4 py-3 sm:flex-row sm:items-center"
-                    >
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-white">{t.teamName}</span>
-                          <span className="rounded border border-[#333] bg-black px-2 py-0.5 font-mono text-[11px] text-[#ccc]">
-                            {t.teamCode}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-xs text-[#888]">
-                          {t.members.length}/{MAX_TEAM_SIZE} members · Lead:{' '}
-                          {t.members[0]?.name ?? 'N/A'}
-                        </p>
-                      </div>
-
-                      {existingReq ? (
-                        <span className="inline-flex items-center gap-1.5 self-start rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 sm:self-auto">
-                          <Clock className="h-3.5 w-3.5" />
-                          Request Pending
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isFull}
-                          onClick={() => handleJoinClick(t.teamCode, t.teamName)}
-                          className={`self-start rounded-md px-4 py-1.5 text-xs font-semibold transition sm:self-auto ${
-                            isFull
-                              ? 'border border-[#222] bg-black text-[#666] cursor-not-allowed'
-                              : 'bg-[#ededed] text-black hover:bg-white cursor-pointer'
-                          }`}
-                        >
-                          {isFull ? 'Full' : 'Join'}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {myJoinRequests.length > 0 && (
-              <div className="border-t border-[#222] pt-4">
-                <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#888]">
-                  Your Sent Join Requests
-                </p>
-                <div className="space-y-2">
-                  {myJoinRequests.map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] px-3.5 py-2.5 text-xs"
-                    >
-                      <div>
-                        <span className="font-semibold text-white">{req.teamName}</span>{' '}
-                        <span className="font-mono text-[#888]">({req.teamCode})</span>
-                        <span className="ml-2 text-[#888]">· {req.createdAt}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 capitalize ${
-                            req.status === 'pending'
-                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                              : req.status === 'declined'
-                                ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                          }`}
-                        >
-                          {req.status}
-                        </span>
-                        {req.status === 'pending' && (
-                          <button
-                            type="button"
-                            onClick={() => onCancelJoinRequest(req.id)}
-                            aria-label="Cancel join request"
-                            className="rounded p-1 text-[#888] hover:text-white cursor-pointer"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <form
-            onSubmit={handleCreateSubmit}
-            className="space-y-4 rounded-lg border border-[#222] bg-black p-5"
-          >
-            <div>
-              <label htmlFor="create-team-name" className="block text-xs font-medium text-[#aaa]">
-                Team Name
-              </label>
-              <input
-                id="create-team-name"
-                type="text"
-                required
-                value={newTeamName}
-                onChange={(e) => setNewTeamName(e.target.value)}
-                placeholder="e.g. NeuralNinjas"
-                className="mt-1.5 w-full rounded-md border border-[#333] bg-[#121212] px-3.5 py-2.5 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
-              />
-            </div>
-
-            <p className="text-xs text-[#888]">
-              After creating your team, you can search registered participants by name/roll no and
-              send invite requests to form your team.
-            </p>
-
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-md bg-[#ededed] px-5 py-2.5 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              Create Team &amp; Add Members
-            </button>
-          </form>
-        )}
-      </div>
+        </form>
+      </section>
     );
   }
 
   /* ─────────────────────────────────────────────────────────────── */
-  /* CASE 2: USER IS IN A TEAM                                      */
+  /* CASE 2: TEAM EXISTS (LEAD MANAGES FORMATION & ROSTER)          */
   /* ─────────────────────────────────────────────────────────────── */
-  const isTeamLead =
-    myTeam.leadEmail.toLowerCase() === currentUser.email.toLowerCase();
-  const showManagementView = !myTeam.isFormed || isEditingTeam;
+  const isTeamLead = myTeam.leadEmail.toLowerCase() === currentUser.email.toLowerCase();
+  const showManagementView = isTeamLead && !myTeam.isFormed;
+  const hasMinMembers = myTeam.members.length >= MIN_TEAM_SIZE;
 
-  const pendingIncomingRequests = incomingJoinRequests.filter((r) => r.status === 'pending');
-
-  // Detect registered users matching the search query who aren't already in this team
   const detectedCandidates = memberSearch.trim()
     ? allApplications.filter((app) => {
         const q = memberSearch.trim().toLowerCase();
@@ -449,9 +190,8 @@ export function UserTeamSection({
     onUpdateTeam({
       ...myTeam,
       teamName: editTeamName.trim(),
-      isFormed: true,
     });
-    setIsEditingTeam(false);
+    setAddFeedback({ type: 'ok', text: 'Team name updated.' });
   };
 
   const handleCompleteFormation = () => {
@@ -461,201 +201,225 @@ export function UserTeamSection({
       teamName: editTeamName.trim() || myTeam.teamName,
       isFormed: true,
     });
-    setIsEditingTeam(false);
+    setAddFeedback(null);
     if (isInitialFormation) {
       launchConfetti();
     }
   };
 
-  const handleSendDetectedInvite = (candidate: HackerApplication) => {
-    const err = onSendTeamInvite(myTeam.teamCode, {
-      name: candidate.name,
-      email: candidate.email,
-      rollNo: candidate.rollNo || 'N/A',
+  const handleManualAddMember = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (
+      !memberName.trim() ||
+      !memberRollNo.trim() ||
+      !memberBranch.trim() ||
+      !memberSection.trim() ||
+      !memberEmail.trim()
+    ) {
+      setAddFeedback({ type: 'err', text: 'Please fill in all member details.' });
+      return;
+    }
+
+    const err = onAddTeamMember(myTeam.teamCode, {
+      name: memberName.trim(),
+      rollNo: memberRollNo.trim(),
+      branch: memberBranch.trim(),
+      section: memberSection.trim(),
+      email: memberEmail.trim(),
+      role: memberRole.trim() || 'Member',
     });
+
     if (err) {
-      setInviteFeedback({ type: 'err', text: err });
+      setAddFeedback({ type: 'err', text: err });
+      return;
+    }
+
+    setAddFeedback({
+      type: 'ok',
+      text: `${memberName.trim()} added to ${myTeam.teamName}.`,
+    });
+    setMemberName('');
+    setMemberRollNo('');
+    setMemberBranch('');
+    setMemberSection('');
+    setMemberEmail('');
+    setMemberRole('Member');
+  };
+
+  const handleAddCandidate = (candidate: HackerApplication) => {
+    const err = onAddTeamMember(myTeam.teamCode, {
+      name: candidate.name,
+      rollNo: candidate.rollNo || 'N/A',
+      branch: candidate.branch || 'N/A',
+      section: candidate.section || '',
+      email: candidate.email,
+      role: 'Member',
+    });
+
+    if (err) {
+      setAddFeedback({ type: 'err', text: err });
     } else {
-      setInviteFeedback({
+      setAddFeedback({
         type: 'ok',
-        text: `Invite request sent to ${candidate.name}. They will join when they accept.`,
+        text: `${candidate.name} added to ${myTeam.teamName}.`,
       });
       setMemberSearch('');
     }
   };
 
-  const handleRemoveMember = (memberId: string) => {
+  const handleRemoveMember = (member: TeamMember) => {
+    const nextMembers = myTeam.members.filter((m) => m.id !== member.id);
     onUpdateTeam({
       ...myTeam,
-      members: myTeam.members.filter((m) => m.id !== memberId),
+      isFormed: myTeam.isFormed && nextMembers.length >= MIN_TEAM_SIZE,
+      members: nextMembers,
     });
   };
 
-  const nonAcceptedInvites = sentTeamInvites.filter((inv) => inv.status !== 'accepted');
-  const pendingSentCount = sentTeamInvites.filter((inv) => inv.status === 'pending').length;
-  const totalSelectedCount = myTeam.members.length + pendingSentCount;
-  const hasMinMembers = totalSelectedCount >= MIN_TEAM_SIZE;
+  const handleSelectTeamPhoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      onUpdateTeam({
+        ...myTeam,
+        teamPhoto: reader.result,
+      });
+      setAddFeedback({ type: 'ok', text: 'Team photo selected for your Team ID Card.' });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleClearTeamPhoto = () => {
+    onUpdateTeam({
+      ...myTeam,
+      teamPhoto: undefined,
+    });
+  };
 
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      {!showManagementView ? (
-        /* ── CLEAN DISPLAY-ONLY VIEW (once team formation is done) ────── */
-        <motion.div
-          key="team-formed-card"
-          initial={{ opacity: 0, y: 18, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -8, scale: 0.98 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-6"
-        >
-        <div className="flex flex-col justify-between gap-4 border-b border-[#222] pb-4 sm:flex-row sm:items-center">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="text-xl font-bold text-white">{myTeam.teamName}</h3>
-              <button
-                type="button"
-                onClick={() => handleCopyCode(myTeam.teamCode)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-black px-2.5 py-1 font-mono text-xs text-[#ededed] transition hover:border-[#666] cursor-pointer"
-              >
-                <span>{myTeam.teamCode}</span>
-                {copied ? (
-                  <Check className="h-3 w-3 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3 w-3 text-[#888]" />
-                )}
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-[#888]">
-              {myTeam.members.length}/{MAX_TEAM_SIZE} members (Min {MIN_TEAM_SIZE}, Max{' '}
-              {MAX_TEAM_SIZE})
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {isTeamLead && (
-              <button
-                type="button"
-                onClick={() => setIsEditingTeam(true)}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#ededed] px-4 py-2 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Edit Team
-                {pendingIncomingRequests.length > 0 && (
-                  <span className="ml-1 rounded-full bg-black px-1.5 py-0.5 text-[10px] text-white">
-                    {pendingIncomingRequests.length}
+    <section
+      aria-label="Team details"
+      className="rounded-xl border border-[#222] bg-black p-4 sm:p-5"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {!showManagementView ? (
+          /* ── CLEAN DISPLAY VIEW (once team formation is done) ────────── */
+          <motion.div
+            key="team-formed-card"
+            initial={{ opacity: 0, y: 14, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-4"
+          >
+            <div className="flex flex-col justify-between gap-4 border-b border-[#222] pb-4 sm:flex-row sm:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#333] bg-[#121212]">
+                    <Users className="h-4 w-4 text-[#ededed]" />
                   </span>
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onLeaveTeam(myTeam.teamCode)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-black px-3 py-2 text-xs font-medium text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Leave Team
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          <span>
-            {nonAcceptedInvites.some((inv) => inv.status === 'pending')
-              ? 'Team formed. Pending members will show as Joined once they accept.'
-              : 'Team formation complete.'}
-          </span>
-        </div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.94 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className="overflow-hidden rounded-lg border border-[#222] bg-black shadow-xl"
-        >
-          <div className="border-b border-[#222] px-4 py-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#888]">
-              Team Members ({myTeam.members.length}/{MAX_TEAM_SIZE})
-            </span>
-          </div>
-          <div className="divide-y divide-[#222]">
-            {myTeam.members.map((member, idx) => (
-              <motion.div
-                key={member.id}
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.28, delay: 0.14 + idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
-                className="flex items-center justify-between gap-3 px-4 py-3.5"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <ProfileAvatar email={member.email} name={member.name} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white">
-                      {member.name}
-                      <span className="ml-2 rounded border border-[#333] bg-[#121212] px-2 py-0.5 text-[11px] font-medium text-[#ccc]">
-                        {member.role}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#888]">
-                      Roll No: {member.rollNo} · {member.branchSection}
-                      {member.email ? ` · ${member.email}` : ''}
-                    </p>
-                  </div>
+                  <h4 className="text-lg font-bold text-white">{myTeam.teamName}</h4>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCode(myTeam.teamCode)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-2.5 py-1 font-mono text-xs text-[#ededed] transition hover:border-[#666] cursor-pointer"
+                  >
+                    <span>{myTeam.teamCode}</span>
+                    {copied ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-[#888]" />
+                    )}
+                  </button>
                 </div>
-                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                  Joined
+                <p className="mt-1 text-xs text-[#888]">
+                  {myTeam.members.length}/{MAX_TEAM_SIZE} members (Min {MIN_TEAM_SIZE}, Max{' '}
+                  {MAX_TEAM_SIZE}) · Managed by Team Lead
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                  <Lock className="h-3.5 w-3.5" />
+                  Team Locked
                 </span>
-              </motion.div>
-            ))}
-
-            {nonAcceptedInvites.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between gap-3 px-4 py-3.5">
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    {inv.targetName}
-                    <span className="ml-2 rounded border border-[#333] bg-[#121212] px-2 py-0.5 text-[11px] font-medium text-[#888]">
-                      Invited
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#888]">
-                    Roll No: {inv.targetRollNo} · {inv.targetEmail}
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${
-                    inv.status === 'pending'
-                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => onDisbandTeam(myTeam.teamCode)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-3 py-1.5 text-xs font-medium text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
                 >
-                  {inv.status === 'pending' && <Clock className="h-3 w-3" />}
-                  {inv.status === 'pending' ? 'Request Pending' : inv.status}
-                </span>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove Team (Testing)
+                </button>
               </div>
-            ))}
+            </div>
 
-            {pendingIncomingRequests.map((req) => (
-              <div key={req.id} className="flex items-center justify-between gap-3 px-4 py-3.5">
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    {req.applicantName}
-                    <span className="ml-2 rounded border border-[#333] bg-[#121212] px-2 py-0.5 text-[11px] font-medium text-[#888]">
-                      Join Request
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#888]">
-                    Roll No: {req.applicantRollNo} · {req.applicantBranchSection} ·{' '}
-                    {req.applicantEmail}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-                  <Clock className="h-3 w-3" />
-                  Approval Pending
+            <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm text-emerald-200">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>
+                Team submitted and locked. Click any team member below to view their profile.
+              </span>
+            </div>
+
+            <div className="overflow-hidden rounded-lg border border-[#222] bg-[#121212]">
+              <div className="flex items-center justify-between border-b border-[#222] px-4 py-2.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#888]">
+                  Team Roster ({myTeam.members.length}/{MAX_TEAM_SIZE})
                 </span>
+                <span className="text-[11px] text-[#777]">Click a member to view profile</span>
               </div>
-            ))}
-          </div>
-        </motion.div>
+              <div className="divide-y divide-[#222]">
+                {myTeam.members.map((member, idx) => {
+                  const isLeadRow =
+                    member.email?.toLowerCase() === myTeam.leadEmail.toLowerCase();
+                  return (
+                    <motion.button
+                      key={member.id}
+                      type="button"
+                      onClick={() => setSelectedMember(member)}
+                      initial={{ opacity: 0, x: -8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{
+                        duration: 0.24,
+                        delay: 0.05 + idx * 0.04,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[#1a1a1a] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ProfileAvatar email={member.email} name={member.name} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white">
+                            {member.name}
+                            <span className="ml-2 rounded border border-[#333] bg-black px-2 py-0.5 text-[11px] font-medium text-[#ccc]">
+                              {member.role}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#888]">
+                            Roll No: {member.rollNo} · {member.branchSection}
+                            {member.email ? ` · ${member.email}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                            isLeadRow
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              : 'border-[#333] bg-black text-[#bbb]'
+                          }`}
+                        >
+                          {isLeadRow ? 'Leader' : 'Member'}
+                        </span>
+                        <ChevronRight className="h-4 w-4 text-[#777]" />
+                      </div>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
           </motion.div>
         ) : (
           /* ── FORMATION / EDIT VIEW ───────────────────────────────────── */
@@ -665,313 +429,630 @@ export function UserTeamSection({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="space-y-6"
+            className="space-y-5"
           >
-      <div className="flex flex-col justify-between gap-3 border-b border-[#222] pb-4 sm:flex-row sm:items-center">
-        <div>
-          <h3 className="text-lg font-bold text-white">
-            {myTeam.isFormed ? 'Edit Team' : 'Team Formation'}
-          </h3>
-          <p className="text-xs text-[#888]">
-            Team size: minimum {MIN_TEAM_SIZE}, maximum {MAX_TEAM_SIZE} members ({myTeam.members.length}{' '}
-            joined{pendingSentCount > 0 ? `, ${pendingSentCount} pending` : ''}).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleCopyCode(myTeam.teamCode)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-black px-3 py-1.5 text-xs font-medium text-[#ededed] transition hover:border-[#666] cursor-pointer"
-          >
-            <Users className="h-3.5 w-3.5" />
-            <span>ID: {myTeam.teamCode}</span>
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            ) : (
-              <Copy className="h-3 w-3 text-[#888]" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={!myTeam.isFormed && !hasMinMembers}
-            onClick={handleCompleteFormation}
-            className="rounded-md bg-[#ededed] px-4 py-1.5 text-xs font-semibold text-black transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-          >
-            {myTeam.isFormed ? 'Done Editing' : 'Complete Team Formation'}
-          </button>
-        </div>
-      </div>
-
-      {!hasMinMembers && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          <Clock className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>
-            Add or invite at least {MIN_TEAM_SIZE - totalSelectedCount} more member
-            {MIN_TEAM_SIZE - totalSelectedCount === 1 ? '' : 's'} (minimum {MIN_TEAM_SIZE} members
-            required) to form the team.
-          </span>
-        </div>
-      )}
-
-      {/* Team Name */}
-      <form
-        onSubmit={handleSaveTeamChanges}
-        className="flex flex-col gap-3 rounded-lg border border-[#222] bg-black p-4 sm:flex-row sm:items-end"
-      >
-        <div className="flex-1">
-          <label htmlFor="edit-team-name" className="block text-xs font-medium text-[#aaa]">
-            Team Name
-          </label>
-          <input
-            id="edit-team-name"
-            type="text"
-            required
-            value={editTeamName}
-            onChange={(e) => setEditTeamName(e.target.value)}
-            className="mt-1.5 w-full rounded-md border border-[#333] bg-[#121212] px-3 py-2 text-sm text-white focus:border-[#777] focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          className="rounded-md border border-[#333] bg-[#121212] px-4 py-2 text-xs font-semibold text-white transition hover:border-[#666] cursor-pointer"
-        >
-          Save
-        </button>
-      </form>
-
-      {/* Incoming Join Requests for Team Lead */}
-      {isTeamLead && pendingIncomingRequests.length > 0 && (
-        <div className="space-y-3 rounded-lg border border-amber-500/30 bg-black p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-            Incoming Join Requests ({pendingIncomingRequests.length})
-          </p>
-          <div className="space-y-2">
-            {pendingIncomingRequests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] p-3.5 sm:flex-row sm:items-center"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-white">{req.applicantName}</p>
-                  <p className="mt-0.5 text-xs text-[#888]">
-                    Roll No: {req.applicantRollNo} · {req.applicantBranchSection} ·{' '}
-                    {req.applicantEmail}
-                  </p>
+            <div className="flex flex-col justify-between gap-3 border-b border-[#222] pb-4 sm:flex-row sm:items-center">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-base font-bold text-white">{myTeam.teamName}</h4>
+                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                    Team Created · Unlocked
+                  </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={myTeam.members.length >= MAX_TEAM_SIZE}
-                    onClick={() => onRespondJoinRequest(req.id, true)}
-                    className="rounded-md bg-[#ededed] px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-white disabled:opacity-40 cursor-pointer"
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRespondJoinRequest(req.id, false)}
-                    className="rounded-md border border-[#333] px-3 py-1.5 text-xs font-medium text-[#aaa] transition hover:border-[#666] hover:text-white cursor-pointer"
-                  >
-                    Decline
-                  </button>
-                </div>
+                <p className="mt-1 text-xs text-[#888]">
+                  Add {MIN_TEAM_SIZE} to {MAX_TEAM_SIZE} members ({myTeam.members.length}/
+                  {MAX_TEAM_SIZE} added), then click <strong className="text-white">Submit &amp; Lock Team</strong> to view Team Details and your Team ID Card.
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {/* Detect & Send Member Requests */}
-      {isTeamLead && totalSelectedCount < MAX_TEAM_SIZE && (
-        <div className="space-y-4 rounded-lg border border-[#222] bg-black p-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#aaa]">
-              Add Member by Sending Request
-            </p>
-            <p className="mt-0.5 text-xs text-[#777]">
-              Type a registered participant&apos;s name, roll no, or email to detect them and send
-              an invite request.
-            </p>
-          </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {myTeam.members.length < MAX_TEAM_SIZE && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const added = onAddDemoMembers(myTeam.teamCode);
+                      if (added > 0) {
+                        setAddFeedback({
+                          type: 'ok',
+                          text: `Added ${added} demo teammate${added === 1 ? '' : 's'} for testing.`,
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-3 py-1.5 text-xs font-semibold text-[#ededed] transition hover:border-[#666] hover:bg-[#1a1a1a] cursor-pointer"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    {myTeam.members.length < MIN_TEAM_SIZE
+                      ? `Add Demo Users (Fill to ${MIN_TEAM_SIZE})`
+                      : 'Add Demo User (+1)'}
+                  </button>
+                )}
 
-          <div className="space-y-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666]" />
-              <input
-                type="text"
-                value={memberSearch}
-                onChange={(e) => {
-                  setMemberSearch(e.target.value);
-                  setInviteFeedback(null);
-                }}
-                placeholder="Search registered participant by name, roll no, or email..."
-                className="w-full rounded-md border border-[#333] bg-[#121212] py-2 pl-9 pr-3 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
-              />
+                <button
+                  type="button"
+                  onClick={() => handleCopyCode(myTeam.teamCode)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-[#121212] px-3 py-1.5 text-xs font-medium text-[#ededed] transition hover:border-[#666] cursor-pointer"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  <span>ID: {myTeam.teamCode}</span>
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-[#888]" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            {/* Detected Registered Participants */}
-            {detectedCandidates.length > 0 && (
-              <div className="space-y-1.5 rounded-md border border-[#333] bg-[#121212] p-2">
-                <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-[#888]">
-                  Detected Participants
-                </p>
-                {detectedCandidates.map((candidate) => {
-                  const candidateTeam = availableTeams.find((t) =>
-                    t.members.some(
-                      (m) => m.email?.toLowerCase() === candidate.email.toLowerCase(),
-                    ),
-                  );
-                  return (
-                    <div
-                      key={candidate.id}
-                      className="flex flex-col justify-between gap-2 rounded px-2 py-2 hover:bg-[#1a1a1a] sm:flex-row sm:items-center"
+            {!hasMinMembers && (
+              <div className="flex items-center gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+                <Clock className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>
+                  Add at least {MIN_TEAM_SIZE - myTeam.members.length} more member
+                  {MIN_TEAM_SIZE - myTeam.members.length === 1 ? '' : 's'} (minimum {MIN_TEAM_SIZE}{' '}
+                  members required) to complete team formation.
+                </span>
+              </div>
+            )}
+
+            {/* Team Name & Team Photo */}
+            <div className="grid gap-4 lg:grid-cols-12">
+              <form
+                onSubmit={handleSaveTeamChanges}
+                className="flex flex-col gap-3 rounded-lg border border-[#222] bg-[#121212] p-4 sm:flex-row sm:items-end lg:col-span-6"
+              >
+                <div className="flex-1">
+                  <label htmlFor="edit-team-name" className="block text-xs font-medium text-[#aaa]">
+                    Team Name
+                  </label>
+                  <input
+                    id="edit-team-name"
+                    type="text"
+                    required
+                    value={editTeamName}
+                    onChange={(e) => setEditTeamName(e.target.value)}
+                    className="mt-1.5 w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white focus:border-[#777] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-md border border-[#333] bg-black px-4 py-2 text-xs font-semibold text-white transition hover:border-[#666] cursor-pointer"
+                >
+                  Save Name
+                </button>
+              </form>
+
+              <div className="flex flex-col justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] p-4 sm:flex-row sm:items-center lg:col-span-6">
+                <div className="flex items-center gap-3 min-w-0">
+                  {myTeam.teamPhoto ? (
+                    <img
+                      src={myTeam.teamPhoto}
+                      alt={`${myTeam.teamName} preview`}
+                      className="h-12 w-16 shrink-0 rounded-md border border-[#333] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-16 shrink-0 items-center justify-center rounded-md border border-[#333] bg-black">
+                      <Camera className="h-4 w-4 text-[#888]" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white">Team Photo</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#888]">
+                      {myTeam.teamPhoto
+                        ? 'Selected — shown on your Team ID Card'
+                        : 'Optional · defaults to squad avatars'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#333] bg-black px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#666]">
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>{myTeam.teamPhoto ? 'Change Photo' : 'Choose Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleSelectTeamPhoto}
+                      className="sr-only"
+                    />
+                  </label>
+                  {myTeam.teamPhoto && (
+                    <button
+                      type="button"
+                      onClick={handleClearTeamPhoto}
+                      aria-label="Remove team photo"
+                      className="rounded-md border border-[#333] bg-black p-1.5 text-[#888] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
                     >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Add Team Member Panel */}
+            {myTeam.members.length < MAX_TEAM_SIZE ? (
+              <div className="space-y-4 rounded-lg border border-[#222] bg-[#121212] p-4">
+                <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#aaa]">
+                      Add Team Member ({myTeam.members.length}/{MAX_TEAM_SIZE})
+                    </p>
+                    <p className="mt-0.5 text-xs text-[#777]">
+                      Add teammates directly—team members do not access the dashboard.
+                    </p>
+                  </div>
+
+                  <div className="inline-flex self-start rounded-md border border-[#333] bg-black p-0.5 sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddMode('manual');
+                        setAddFeedback(null);
+                      }}
+                      className={`rounded px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        addMode === 'manual'
+                          ? 'bg-[#ededed] text-black'
+                          : 'text-[#888] hover:text-white'
+                      }`}
+                    >
+                      Enter Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddMode('search');
+                        setAddFeedback(null);
+                      }}
+                      className={`rounded px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        addMode === 'search'
+                          ? 'bg-[#ededed] text-black'
+                          : 'text-[#888] hover:text-white'
+                      }`}
+                    >
+                      Search Directory
+                    </button>
+                  </div>
+                </div>
+
+                {addMode === 'manual' ? (
+                  <form onSubmit={handleManualAddMember} className="space-y-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
-                        <p className="text-sm font-medium text-white">{candidate.name}</p>
-                        <p className="text-xs text-[#888]">
-                          {candidate.rollNo || 'N/A'} · {candidate.branch || 'N/A'}
-                          {candidate.section ? ` - Sec ${candidate.section}` : ''} ·{' '}
-                          {candidate.email}
-                        </p>
+                        <label
+                          htmlFor="mem-name"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Full Name
+                        </label>
+                        <input
+                          id="mem-name"
+                          type="text"
+                          required
+                          value={memberName}
+                          onChange={(e) => setMemberName(e.target.value)}
+                          placeholder="e.g. Rohan Mehta"
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                        />
                       </div>
-                      {candidateTeam ? (
-                        <span className="self-start rounded border border-[#333] bg-black px-2.5 py-1 text-[11px] text-[#888] sm:self-auto">
-                          In {candidateTeam.teamName}
-                        </span>
-                      ) : (
+
+                      <div>
+                        <label
+                          htmlFor="mem-roll"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Roll No
+                        </label>
+                        <input
+                          id="mem-roll"
+                          type="text"
+                          required
+                          value={memberRollNo}
+                          onChange={(e) => setMemberRollNo(e.target.value)}
+                          placeholder="e.g. 22CS205"
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="mem-email"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Email
+                        </label>
+                        <input
+                          id="mem-email"
+                          type="email"
+                          required
+                          value={memberEmail}
+                          onChange={(e) => setMemberEmail(e.target.value)}
+                          placeholder="member@college.edu"
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="mem-branch"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Branch
+                        </label>
+                        <input
+                          id="mem-branch"
+                          type="text"
+                          required
+                          value={memberBranch}
+                          onChange={(e) => setMemberBranch(e.target.value)}
+                          placeholder="e.g. CSE"
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="mem-sec"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Sec
+                        </label>
+                        <input
+                          id="mem-sec"
+                          type="text"
+                          required
+                          value={memberSection}
+                          onChange={(e) => setMemberSection(e.target.value)}
+                          placeholder="e.g. A"
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="mem-role"
+                          className="mb-1 block text-[11px] font-medium text-[#aaa]"
+                        >
+                          Team Role
+                        </label>
+                        <select
+                          id="mem-role"
+                          value={memberRole}
+                          onChange={(e) => setMemberRole(e.target.value)}
+                          className="w-full rounded-md border border-[#333] bg-black px-3 py-2 text-sm text-white focus:border-[#777] focus:outline-none"
+                        >
+                          {ROLE_OPTIONS.map((roleOpt) => (
+                            <option key={roleOpt} value={roleOpt}>
+                              {roleOpt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#ededed] px-4 py-2 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Add Member to Team
+                    </button>
+                  </form>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666]" />
+                      <input
+                        type="text"
+                        value={memberSearch}
+                        onChange={(e) => {
+                          setMemberSearch(e.target.value);
+                          setAddFeedback(null);
+                        }}
+                        placeholder="Search by name, roll no, or email (e.g. Ananya, 22CS201)..."
+                        className="w-full rounded-md border border-[#333] bg-black py-2 pl-9 pr-3 text-sm text-white placeholder:text-[#666] focus:border-[#777] focus:outline-none"
+                      />
+                    </div>
+
+                    {detectedCandidates.length > 0 && (
+                      <div className="space-y-1.5 rounded-md border border-[#333] bg-black p-2">
+                        <p className="px-2 text-[11px] font-medium uppercase tracking-wider text-[#888]">
+                          Available Participants
+                        </p>
+                        {detectedCandidates.map((candidate) => {
+                          const candidateTeam = findTeamForParticipant(
+                            availableTeams,
+                            candidate.email,
+                            candidate.rollNo,
+                          );
+                          return (
+                            <div
+                              key={candidate.id}
+                              className="flex flex-col justify-between gap-2 rounded px-2 py-2 hover:bg-[#1a1a1a] sm:flex-row sm:items-center"
+                            >
+                              <div>
+                                <p className="text-sm font-medium text-white">{candidate.name}</p>
+                                <p className="text-xs text-[#888]">
+                                  {candidate.rollNo || 'N/A'} · {candidate.branch || 'N/A'}
+                                  {candidate.section ? ` - Sec ${candidate.section}` : ''} ·{' '}
+                                  {candidate.email}
+                                </p>
+                              </div>
+                              {candidateTeam ? (
+                                <span className="self-start rounded border border-[#333] bg-[#121212] px-2.5 py-1 text-[11px] text-[#888] sm:self-auto">
+                                  In {candidateTeam.teamName}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddCandidate(candidate)}
+                                  className="inline-flex items-center gap-1.5 self-start rounded-md bg-[#ededed] px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-white sm:self-auto cursor-pointer"
+                                >
+                                  <UserPlus className="h-3 w-3" />
+                                  Add Member
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {memberSearch.trim() && detectedCandidates.length === 0 && (
+                      <p className="text-xs text-[#777]">
+                        No participant found matching &ldquo;{memberSearch.trim()}&rdquo;. Switch to{' '}
                         <button
                           type="button"
-                          onClick={() => handleSendDetectedInvite(candidate)}
-                          className="inline-flex items-center gap-1.5 self-start rounded-md bg-[#ededed] px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-white sm:self-auto cursor-pointer"
+                          onClick={() => setAddMode('manual')}
+                          className="font-semibold text-white underline-offset-2 hover:underline cursor-pointer"
                         >
-                          <Send className="h-3 w-3" />
-                          Send Request
+                          Enter Details
+                        </button>{' '}
+                        to add them manually.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {addFeedback && (
+                  <p
+                    className={`text-xs font-medium ${
+                      addFeedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {addFeedback.text}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                <span>
+                  Maximum team size reached ({MAX_TEAM_SIZE}/{MAX_TEAM_SIZE} members). Remove a
+                  member below to swap someone else, or click{' '}
+                  <strong className="text-white">Submit &amp; Lock Team</strong> below.
+                </span>
+              </div>
+            )}
+
+            {/* Current Members */}
+            <div className="overflow-hidden rounded-lg border border-[#222] bg-[#121212]">
+              <div className="border-b border-[#222] px-4 py-2.5">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#888]">
+                  Current Members ({myTeam.members.length}/{MAX_TEAM_SIZE})
+                </span>
+              </div>
+              <div className="divide-y divide-[#222]">
+                {myTeam.members.map((member) => {
+                  const isLeadRow =
+                    member.email?.toLowerCase() === myTeam.leadEmail.toLowerCase();
+                  return (
+                    <div
+                      key={member.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ProfileAvatar email={member.email} name={member.name} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-white">
+                            {member.name}
+                            <span className="ml-2 rounded border border-[#333] bg-black px-2 py-0.5 text-[11px] font-medium text-[#ccc]">
+                              {member.role}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#888]">
+                            Roll No: {member.rollNo} · {member.branchSection}
+                            {member.email ? ` · ${member.email}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      {!isLeadRow && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(member)}
+                          aria-label={`Remove ${member.name}`}
+                          className="rounded-md p-1.5 text-[#888] hover:bg-[#1a1a1a] hover:text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       )}
                     </div>
                   );
                 })}
               </div>
-            )}
-
-            {memberSearch.trim() && detectedCandidates.length === 0 && (
-              <p className="text-xs text-[#777]">
-                No registered participant found matching &ldquo;{memberSearch.trim()}&rdquo;.
-              </p>
-            )}
-
-            {inviteFeedback && (
-              <p
-                className={`text-xs font-medium ${
-                  inviteFeedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'
-                }`}
-              >
-                {inviteFeedback.text}
-              </p>
-            )}
-          </div>
-
-          {sentTeamInvites.length > 0 && (
-            <div className="border-t border-[#222] pt-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#888]">
-                Sent Member Requests
-              </p>
-              <div className="space-y-1.5">
-                {sentTeamInvites.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="flex items-center justify-between gap-3 rounded-md border border-[#222] bg-[#121212] px-3 py-2 text-xs"
-                  >
-                    <div>
-                      <span className="font-medium text-white">{inv.targetName}</span>{' '}
-                      <span className="text-[#888]">({inv.targetEmail})</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 capitalize ${
-                          inv.status === 'pending'
-                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                            : inv.status === 'declined'
-                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                        }`}
-                      >
-                        {inv.status}
-                      </span>
-                      {inv.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={() => onCancelTeamInvite(inv.id)}
-                          aria-label="Cancel invite"
-                          className="rounded p-1 text-[#888] hover:text-white cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Current Members */}
-      <div className="overflow-hidden rounded-lg border border-[#222] bg-black">
-        <div className="border-b border-[#222] px-4 py-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#888]">
-            Current Members ({myTeam.members.length}/{MAX_TEAM_SIZE})
-          </span>
-        </div>
-        <div className="divide-y divide-[#222]">
-          {myTeam.members.map((member) => {
-            const isLeadRow =
-              member.email?.toLowerCase() === myTeam.leadEmail.toLowerCase();
+            <div className="flex flex-col justify-between gap-3 border-t border-[#222] pt-4 sm:flex-row sm:items-center">
+              <button
+                type="button"
+                onClick={() => onDisbandTeam(myTeam.teamCode)}
+                className="inline-flex items-center gap-1.5 self-start rounded-md border border-[#333] bg-[#121212] px-3.5 py-2 text-xs font-medium text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 sm:self-auto cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Draft Team
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasMinMembers}
+                onClick={handleCompleteFormation}
+                className="inline-flex items-center justify-center gap-2 rounded-md bg-[#ededed] px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              >
+                <Lock className="h-4 w-4" />
+                Submit &amp; Lock Team
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {createPortal(
+        <AnimatePresence>
+          {selectedMember && (() => {
+            const matchedApp = allApplications.find(
+              (app) =>
+                (selectedMember.email &&
+                  app.email.toLowerCase() === selectedMember.email.toLowerCase()) ||
+                (selectedMember.rollNo &&
+                  app.rollNo?.toLowerCase() === selectedMember.rollNo.toLowerCase()),
+            );
+            const isLeadProfile =
+              selectedMember.email?.toLowerCase() === myTeam.leadEmail.toLowerCase();
+
             return (
-              <div key={member.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <ProfileAvatar email={member.email} name={member.name} size="sm" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white">
-                      {member.name}
-                      <span className="ml-2 rounded border border-[#333] bg-[#121212] px-2 py-0.5 text-[11px] font-medium text-[#ccc]">
-                        {member.role}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#888]">
-                      Roll No: {member.rollNo} · {member.branchSection}
-                    </p>
-                  </div>
-                </div>
-                {isTeamLead && !isLeadRow && (
+              <motion.div
+                key={selectedMember.id}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="member-profile-title"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={() => setSelectedMember(null)}
+                className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+              >
+                <DotMatrixBackground />
+
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-[2] w-full max-w-md rounded-xl border border-[#333] bg-[#121212] p-5 text-white shadow-2xl sm:p-6"
+                >
                   <button
                     type="button"
-                    onClick={() => handleRemoveMember(member.id)}
-                    aria-label={`Remove ${member.name}`}
-                    className="rounded-md p-1.5 text-[#888] hover:bg-[#1a1a1a] hover:text-rose-400 cursor-pointer"
+                    onClick={() => setSelectedMember(null)}
+                    aria-label="Close member profile"
+                    className="absolute right-4 top-4 rounded-md border border-[#333] bg-black p-1.5 text-[#aaa] transition hover:border-[#666] hover:text-white cursor-pointer"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <X className="h-4 w-4" />
                   </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
 
-      <button
-        type="button"
-        onClick={() => onLeaveTeam(myTeam.teamCode)}
-        className="inline-flex items-center gap-1.5 rounded-md border border-[#333] bg-black px-3.5 py-2 text-xs font-medium text-[#aaa] transition hover:border-rose-500/50 hover:text-rose-300 cursor-pointer"
-      >
-        <LogOut className="h-3.5 w-3.5" />
-        Leave Team
-      </button>
-        </motion.div>
+                  <div className="flex items-center gap-3.5 pr-8">
+                    <ProfileAvatar
+                      email={selectedMember.email}
+                      name={selectedMember.name}
+                      avatarId={matchedApp?.avatarId}
+                      size="lg"
+                    />
+                    <div className="min-w-0">
+                      <h4
+                        id="member-profile-title"
+                        className="truncate text-lg font-bold text-white"
+                      >
+                        {selectedMember.name}
+                      </h4>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded border border-[#333] bg-black px-2 py-0.5 text-[11px] font-semibold text-[#ededed]">
+                          {selectedMember.role}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            isLeadProfile
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                              : 'border-[#333] bg-black text-[#aaa]'
+                          }`}
+                        >
+                          <ShieldCheck className="h-3 w-3" />
+                          {isLeadProfile ? 'Team Leader' : 'Team Member'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <dl className="mt-5 grid gap-2.5 sm:grid-cols-2">
+                    <div className="rounded-lg border border-[#222] bg-black p-3">
+                      <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
+                        Roll No
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm font-semibold text-white">
+                        {selectedMember.rollNo || '—'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-lg border border-[#222] bg-black p-3">
+                      <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
+                        Branch &amp; Sec
+                      </dt>
+                      <dd className="mt-1 text-sm font-semibold text-white">
+                        {selectedMember.branchSection || '—'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-lg border border-[#222] bg-black p-3">
+                      <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
+                        Team
+                      </dt>
+                      <dd className="mt-1 text-sm font-semibold text-white">
+                        {myTeam.teamName}{' '}
+                        <span className="font-mono text-xs text-[#888]">({myTeam.teamCode})</span>
+                      </dd>
+                    </div>
+
+                    <div className="rounded-lg border border-[#222] bg-black p-3">
+                      <dt className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#888]">
+                        <Phone className="h-3 w-3 text-[#ededed]" />
+                        Mobile Number
+                      </dt>
+                      <dd className="mt-1 font-mono text-sm font-semibold text-white">
+                        {matchedApp?.mobileNumber || '—'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-lg border border-[#222] bg-black p-3 sm:col-span-2">
+                      <dt className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#888]">
+                        <Mail className="h-3 w-3 text-[#ededed]" />
+                        Email
+                      </dt>
+                      <dd className="mt-1 break-all text-sm font-semibold text-white">
+                        {selectedMember.email || '—'}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#222] pt-4">
+                    <span className="text-[11px] text-[#888]">
+                      {isLeadProfile
+                        ? 'Dashboard access enabled'
+                        : 'Managed by Team Leader'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMember(null)}
+                      className="rounded-md bg-[#ededed] px-4 py-1.5 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>,
+        document.body,
       )}
-    </AnimatePresence>
+    </section>
   );
 }

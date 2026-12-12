@@ -30,7 +30,6 @@ export interface HackerApplication extends RegistrationPayload {
 
 export type UserDashboardSection =
   | 'overview'
-  | 'team'
   | 'problems'
   | 'attendance'
   | 'submission'
@@ -61,6 +60,7 @@ export interface TeamDetails {
   teamCode: string;
   leadEmail: string;
   isFormed: boolean;
+  teamPhoto?: string;
   problemStatementId?: string;
   members: TeamMember[];
 }

@@ -217,8 +217,8 @@ export function UserProblemStatementSection({
               Team Required to Choose a Problem Statement
             </p>
             <p className="mt-0.5 text-xs text-amber-200/90">
-              You are not in any team yet. Only a <strong>Team Lead</strong> can select a problem
-              statement—please create a team or join one in <strong>Team Details</strong>. You can
+              You have not created a team yet. Only a <strong>Team Leader</strong> can select a
+              problem statement—please create your team in <strong>Home</strong> first. You can
               still click cards below to preview details.
             </p>
           </div>
@@ -441,7 +441,7 @@ export function UserProblemStatementSection({
                     <Lock className="h-4 w-4 shrink-0 text-amber-400" />
                     <span>
                       {!myTeam
-                        ? 'Join or create a team first. Only Team Leads can choose a problem statement.'
+                        ? 'Create your team on Home first. Only Team Leaders can choose a problem statement.'
                         : `Only Team Lead (${teamLeadName}) can choose a problem statement.`}
                     </span>
                   </div>

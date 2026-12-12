@@ -28,10 +28,10 @@ export interface FaqItem {
 }
 
 export const MIN_TEAM_SIZE = 4;
-export const MAX_TEAM_SIZE = 6;
+export const MAX_TEAM_SIZE = 5;
 
 export const EVENT_INFO = {
-  name: 'HackSphere 2026',
+  name: 'Prompt to Product',
   tagline: 'Build the Future in 48 Hours',
   dates: 'October 16 – 18, 2026',
   location: 'Innovation Hub & Virtual',
@@ -127,7 +127,7 @@ export const FAQS: FaqItem[] = [
   {
     question: 'How big can teams be, and what if I do not have one?',
     answer:
-      'Teams must have 4 to 6 members. Do not worry if you apply solo—you can send join requests to existing teams or create your own team and invite registered hackers.',
+      'Teams must have 4 to 5 members. Only the Team Leader registers and manages the team roster, problem statement, and project submission from the dashboard.',
   },
   {
     question: 'Does it cost anything to attend?',
@@ -142,6 +142,18 @@ export const FAQS: FaqItem[] = [
 ];
 
 export const INITIAL_APPLICATIONS: HackerApplication[] = [
+  {
+    id: 'app-100',
+    name: 'Alex Rivera',
+    email: 'hacker@hacksphere.dev',
+    branch: 'CSE',
+    section: 'A',
+    rollNo: '22CS100',
+    mobileNumber: '9876500000',
+    trackId: 'ai-agents',
+    status: 'approved',
+    submittedAt: 'Oct 1, 2026',
+  },
   {
     id: 'app-101',
     name: 'Maya Lin',

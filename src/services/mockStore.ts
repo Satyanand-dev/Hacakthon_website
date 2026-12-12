@@ -408,7 +408,7 @@ export function createInitialMockDatabase(): MockDatabase {
     event_date: '2026-12-12',
     venue: 'Main Innovation Auditorium, Block C',
     min_team_size: 4,
-    max_team_size: 6,
+    max_team_size: 5,
     registration_open: true,
     attendance_optional: false,
     results_published: false,

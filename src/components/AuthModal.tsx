@@ -8,12 +8,20 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useAvatar } from '@/context/AvatarContext';
 import { getAvatarsByGender } from '@/data/avatars';
 import { EVENT_INFO } from '../data/hackathonData';
-import type { AuthSession, RegistrationPayload, UserGender, UserRole } from '../types/auth';
+import { findMemberConflict } from '../utils/teamAccess';
+import type {
+  AuthSession,
+  RegistrationPayload,
+  TeamDetails,
+  UserGender,
+  UserRole,
+} from '../types/auth';
 
 export type AuthModalMode = 'login' | 'register';
 
 interface AuthModalProps {
   mode: AuthModalMode | null;
+  teams: TeamDetails[];
   onChangeMode: (nextMode: AuthModalMode) => void;
   onClose: () => void;
   onLogin: (session: AuthSession) => void;
@@ -21,12 +29,11 @@ interface AuthModalProps {
 }
 
 const QUICK_USER_ACCOUNTS = [
-  { label: 'Demo User', email: 'hacker@hacksphere.dev' },
-  { label: 'Ananya (22CS201)', email: 'ananya@college.edu' },
-  { label: 'Kiran (22CS202)', email: 'kiran@college.edu' },
-  { label: 'Vikram (22EC203)', email: 'vikram@college.edu' },
-  { label: 'Sneha (22IT204)', email: 'sneha@college.edu' },
+  { label: 'Demo Lead', email: 'hacker@hacksphere.dev' },
   { label: 'Maya (Lead)', email: 'maya.lin@stanford.edu' },
+  { label: 'Jordan (Lead)', email: 'jpatel@mit.edu' },
+  { label: 'Elena (Lead)', email: 'elena.g@berkeley.edu' },
+  { label: 'Rohan (Member)', email: 'rohan.verma@college.edu' },
 ];
 
 const DEMO_USER_ACCOUNT = {
@@ -68,6 +75,7 @@ const flipVariants = {
 
 export function AuthModal({
   mode,
+  teams,
   onChangeMode,
   onClose,
   onLogin,
@@ -94,6 +102,7 @@ export function AuthModal({
   const [section, setSection] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regError, setRegError] = useState('');
 
   useEffect(() => {
     if (!mode) {
@@ -122,6 +131,7 @@ export function AuthModal({
     setSection('');
     setMobileNumber('');
     setRegEmail('');
+    setRegError('');
     onClose();
   };
 
@@ -145,6 +155,16 @@ export function AuthModal({
     }
 
     const role: UserRole = trimmedEmail.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user';
+    if (role !== 'admin') {
+      const conflict = findMemberConflict(teams, trimmedEmail);
+      if (conflict) {
+        setLoginError(
+          `Access denied: Only Team Leaders can access the dashboard. ${conflict.memberName} is registered as a Team Member in ${conflict.team.teamName}.`,
+        );
+        return;
+      }
+    }
+
     const name =
       trimmedEmail.toLowerCase() === DEMO_USER_ACCOUNT.email
         ? DEMO_USER_ACCOUNT.name
@@ -182,6 +202,15 @@ export function AuthModal({
     }
 
     const trimmedEmail = regEmail.trim();
+    const conflict = findMemberConflict(teams, trimmedEmail, rollNo.trim());
+    if (conflict) {
+      setRegError(
+        `Access denied: ${conflict.memberName} is already a Team Member in ${conflict.team.teamName}. Only Team Leaders can register and access the dashboard.`,
+      );
+      return;
+    }
+
+    setRegError('');
     setUserAvatar(trimmedEmail, selectedAvatarId);
 
     onSubmitApplication({
@@ -237,10 +266,10 @@ export function AuthModal({
             </div>
 
             <h3 id="login-modal-title" className="text-xl font-semibold tracking-tight text-white">
-              Sign in to Account
+              Team Leader Sign In
             </h3>
             <p className="mt-0.5 text-center text-xs text-[#888]">
-              Sign in to your {EVENT_INFO.name} account to continue.
+              Only Team Leaders can access the {EVENT_INFO.name} dashboard. Team members are managed by their leader.
             </p>
 
             <div className="my-3.5 h-px w-full bg-[#222]" />
@@ -256,7 +285,7 @@ export function AuthModal({
                     onClick={handleUseDemo}
                     className="text-xs font-medium text-white underline-offset-2 hover:underline cursor-pointer"
                   >
-                    Use demo account
+                    Use demo lead
                   </button>
                 </div>
                 <input
@@ -287,7 +316,7 @@ export function AuthModal({
 
               <div>
                 <p className="mb-1.5 text-[11px] font-medium text-[#777]">
-                  Quick sign-in as participant (to test invites/requests):
+                  Quick sign-in (Team Leads allowed · Members blocked):
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_USER_ACCOUNTS.map((acct) => (
@@ -382,10 +411,10 @@ export function AuthModal({
             </div>
 
             <h3 id="register-modal-title" className="text-lg font-semibold tracking-tight text-white">
-              Sign up for {EVENT_INFO.name}
+              Register as Team Leader
             </h3>
             <p className="mt-0.5 text-center text-xs text-[#888]">
-              Register to continue to your User Dashboard.
+              Only Team Leaders register to create a team and manage the dashboard.
             </p>
 
             <div className="my-3 h-px w-full bg-[#222]" />
@@ -545,11 +574,13 @@ export function AuthModal({
                 </button>
               </div>
 
+              {regError && <p className="text-xs font-medium text-rose-400">{regError}</p>}
+
               <button
                 type="submit"
                 className="mt-1 w-full rounded-md bg-[#ededed] py-2 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
               >
-                Submit &amp; Go to User Dashboard
+                Submit &amp; Go to Team Lead Dashboard
               </button>
             </form>
 

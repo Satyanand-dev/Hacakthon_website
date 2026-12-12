@@ -1,18 +1,13 @@
 import {
   Award,
   CalendarCheck,
-  CheckCircle2,
   FileText,
   Home,
+  Lock,
   LogOut,
-  Mail,
   PanelLeftClose,
   PanelLeftOpen,
-  Pencil,
-  Phone,
   UploadCloud,
-  User,
-  Users,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AvatarPickerModal } from '@/components/ui/AvatarPickerModal';
@@ -21,6 +16,7 @@ import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useAvatar } from '@/context/AvatarContext';
 import { getAvatarsByGender } from '@/data/avatars';
+import { findMemberConflict } from '@/utils/teamAccess';
 import { EVENT_INFO, PROBLEM_STATEMENTS } from '../data/hackathonData';
 import type {
   ApplicationStatus,
@@ -30,8 +26,6 @@ import type {
   ProjectSubmission,
   RegistrationPayload,
   TeamDetails,
-  TeamInviteRequest,
-  TeamJoinRequest,
   UserDashboardSection,
   UserGender,
 } from '../types/auth';
@@ -41,29 +35,19 @@ import { UserCertificateSection } from './dashboard/UserCertificateSection';
 import { UserIdCard } from './dashboard/UserIdCard';
 import { UserProblemStatementSection } from './dashboard/UserProblemStatementSection';
 import { UserSubmissionSection } from './dashboard/UserSubmissionSection';
-import { UserTeamSection } from './dashboard/UserTeamSection';
+import { type ManualMemberPayload, UserTeamSection } from './dashboard/UserTeamSection';
 
 interface UserDashboardProps {
   session: AuthSession;
   existingApplication?: HackerApplication;
   allApplications: HackerApplication[];
   teams: TeamDetails[];
-  joinRequests: TeamJoinRequest[];
-  teamInvites: TeamInviteRequest[];
   onSubmitRegistration: (payload: RegistrationPayload) => void;
   onCreateTeam: (teamName: string) => void;
-  onCreateDemoTeam: () => void;
-  onSendJoinRequest: (teamCode: string) => string | null;
-  onCancelJoinRequest: (requestId: string) => void;
-  onRespondJoinRequest: (requestId: string, accept: boolean) => void;
-  onSendTeamInvite: (
-    teamCode: string,
-    target: { name: string; email: string; rollNo: string },
-  ) => string | null;
-  onCancelTeamInvite: (inviteId: string) => void;
-  onRespondTeamInvite: (inviteId: string, accept: boolean) => void;
+  onAddTeamMember: (teamCode: string, member: ManualMemberPayload) => string | null;
+  onAddDemoMembers: (teamCode: string) => number;
   onUpdateTeam: (nextTeam: TeamDetails) => void;
-  onLeaveTeam: (teamCode: string) => void;
+  onDisbandTeam: (teamCode: string) => void;
   onLogout: () => void;
 }
 
@@ -85,7 +69,6 @@ const SIDEBAR_ITEMS: {
   icon: typeof Home;
 }[] = [
   { id: 'overview', label: 'Home', icon: Home },
-  { id: 'team', label: 'Team Details', icon: Users },
   { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
   { id: 'problems', label: 'Problem Statements', icon: FileText },
   { id: 'submission', label: 'Submission', icon: UploadCloud },
@@ -143,19 +126,12 @@ export function UserDashboard({
   existingApplication,
   allApplications,
   teams,
-  joinRequests,
-  teamInvites,
   onSubmitRegistration,
   onCreateTeam,
-  onCreateDemoTeam,
-  onSendJoinRequest,
-  onCancelJoinRequest,
-  onRespondJoinRequest,
-  onSendTeamInvite,
-  onCancelTeamInvite,
-  onRespondTeamInvite,
+  onAddTeamMember,
+  onAddDemoMembers,
   onUpdateTeam,
-  onLeaveTeam,
+  onDisbandTeam,
   onLogout,
 }: UserDashboardProps) {
   const { getUserAvatarId, setUserAvatar } = useAvatar();
@@ -164,7 +140,6 @@ export function UserDashboard({
   const [isAvatarPopupOpen, setIsAvatarPopupOpen] = useState(false);
   const [isTimerPopoutOpen, setIsTimerPopoutOpen] = useState(false);
   const [popoutTimerWindow, setPopoutTimerWindow] = useState<Window | null>(null);
-  const [isEditing, setIsEditing] = useState(!existingApplication);
   const [name, setName] = useState(existingApplication?.name ?? session.name);
   const [gender, setGender] = useState<UserGender>(existingApplication?.gender ?? 'male');
   const [branch, setBranch] = useState(existingApplication?.branch ?? '');
@@ -172,6 +147,7 @@ export function UserDashboard({
   const [rollNo, setRollNo] = useState(existingApplication?.rollNo ?? '');
   const [mobileNumber, setMobileNumber] = useState(existingApplication?.mobileNumber ?? '');
   const [email, setEmail] = useState(existingApplication?.email ?? session.email);
+  const [formError, setFormError] = useState('');
   const [selectedAvatarId, setSelectedAvatarId] = useState<string>(() =>
     existingApplication?.avatarId ??
     getUserAvatarId(session.email, session.name, existingApplication?.gender ?? 'male'),
@@ -193,7 +169,6 @@ export function UserDashboard({
       existingApplication?.avatarId ??
         getUserAvatarId(existingApplication?.email ?? session.email, session.name, nextGender),
     );
-    setIsEditing(!existingApplication);
     setWorkspace(existingApplication ? loadWorkspace(existingApplication.email) : null);
   }, [existingApplication, session.email, session.name]);
 
@@ -286,74 +261,79 @@ export function UserDashboard({
       return;
     }
 
-    const trimmedEmail = email.trim();
-    const lockedGender = existingApplication?.gender ?? gender;
-    const lockedAvatarId = existingApplication?.avatarId ?? selectedAvatarId;
-
-    if (!existingApplication) {
-      setUserAvatar(trimmedEmail, lockedAvatarId);
+    if (existingApplication) {
+      return;
     }
+
+    const trimmedEmail = email.trim();
+    const conflict = findMemberConflict(teams, trimmedEmail, rollNo.trim());
+    if (conflict) {
+      setFormError(
+        `Access denied: ${conflict.memberName} is registered as a Team Member in ${conflict.team.teamName}. Only Team Leaders can access the dashboard.`,
+      );
+      return;
+    }
+    setFormError('');
+
+    setUserAvatar(trimmedEmail, selectedAvatarId);
 
     onSubmitRegistration({
       name: name.trim(),
-      gender: lockedGender,
+      gender,
       branch: branch.trim(),
       section: section.trim(),
       rollNo: rollNo.trim(),
       mobileNumber: mobileNumber.trim(),
       email: trimmedEmail,
-      avatarId: lockedAvatarId,
+      avatarId: selectedAvatarId,
     });
-    setIsEditing(false);
     setActiveSection('overview');
   };
 
-  if (existingApplication && !isEditing && workspace) {
+  const memberConflict = findMemberConflict(teams, session.email, existingApplication?.rollNo);
+  if (memberConflict) {
+    return (
+      <section
+        id="portal"
+        className="relative flex min-h-screen items-center justify-center overflow-hidden bg-black p-4 text-white"
+        aria-label="Team leader access required"
+      >
+        <DotMatrixBackground />
+        <div className="relative z-[2] w-full max-w-md rounded-xl border border-[#222] bg-[#121212] p-6 text-center shadow-2xl">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full border border-rose-500/40 bg-rose-500/15 text-rose-300">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h2 className="text-lg font-bold text-white">Team Leader Access Only</h2>
+          <p className="mt-2 text-xs leading-relaxed text-[#aaa]">
+            You are listed as a Team Member in{' '}
+            <strong className="text-white">{memberConflict.team.teamName}</strong>. Only Team
+            Leaders can access the dashboard and manage the website.
+          </p>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#ededed] px-5 py-2 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Return to Landing Page
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (existingApplication && workspace) {
     const myEmail = existingApplication.email.toLowerCase();
     const myTeam =
-      teams.find((t) =>
-        t.members.some(
-          (m) =>
-            m.email?.toLowerCase() === myEmail ||
-            (existingApplication.rollNo &&
-              m.rollNo.toLowerCase() === existingApplication.rollNo.toLowerCase()),
-        ),
-      ) ?? null;
+      teams.find((t) => t.leadEmail.toLowerCase() === myEmail) ?? null;
 
-    const myJoinRequests = joinRequests.filter(
-      (req) => req.applicantEmail.toLowerCase() === myEmail,
-    );
-
-    const incomingJoinRequests = myTeam
-      ? joinRequests.filter((req) => req.teamCode === myTeam.teamCode)
-      : [];
-
-    const myIncomingInvites = teamInvites.filter(
-      (inv) =>
-        inv.targetEmail.toLowerCase() === myEmail ||
-        inv.targetName.toLowerCase() === existingApplication.name.toLowerCase(),
-    );
-
-    const sentTeamInvites = myTeam
-      ? teamInvites.filter((inv) => inv.teamCode === myTeam.teamCode)
-      : [];
-
-    const pendingTeamInvites = myIncomingInvites.filter((inv) => inv.status === 'pending');
-    const pendingLeadJoinReqs =
-      myTeam && myTeam.leadEmail.toLowerCase() === myEmail
-        ? incomingJoinRequests.filter((req) => req.status === 'pending')
-        : [];
-    const teamNotificationCount = pendingTeamInvites.length + pendingLeadJoinReqs.length;
     const selectedProblemId = myTeam?.problemStatementId ?? null;
     const selectedProblem =
       PROBLEM_STATEMENTS.find((ps) => ps.id === selectedProblemId) ?? null;
+    const showFormedTeamView = Boolean(myTeam && myTeam.isFormed);
 
     const handleSelectProblem = (problemId: string) => {
-      if (
-        !myTeam ||
-        myTeam.leadEmail.toLowerCase() !== myEmail ||
-        myTeam.problemStatementId
-      ) {
+      if (!myTeam || myTeam.leadEmail.toLowerCase() !== myEmail || myTeam.problemStatementId) {
         return;
       }
       onUpdateTeam({ ...myTeam, problemStatementId: problemId });
@@ -387,7 +367,7 @@ export function UserDashboard({
               {!isSidebarCollapsed && (
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-[#888]">
-                    User Dashboard
+                    Team Lead Portal
                   </p>
                   <p className="truncate text-sm font-bold text-white">
                     {existingApplication.name}
@@ -415,7 +395,10 @@ export function UserDashboard({
           </div>
 
           {!isSidebarCollapsed && (
-            <div className="mb-5 px-2">
+            <div className="mb-5 flex flex-wrap items-center gap-1.5 px-2">
+              <span className="inline-flex rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                Team Lead
+              </span>
               <span
                 className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${STATUS_BADGE[existingApplication.status]}`}
               >
@@ -446,15 +429,6 @@ export function UserDashboard({
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   {!isSidebarCollapsed && <span className="flex-1">{item.label}</span>}
-                  {item.id === 'team' && teamNotificationCount > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        isSidebarCollapsed ? 'md:absolute md:right-1.5 md:top-1.5' : ''
-                      } ${active ? 'bg-black text-white' : 'bg-[#ededed] text-black'}`}
-                    >
-                      {teamNotificationCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -476,21 +450,12 @@ export function UserDashboard({
         <main className="flex-1 p-4 sm:p-6 lg:p-8 md:h-screen md:overflow-y-auto">
           {activeSection === 'overview' && (
             <div className="space-y-4">
-              <div className="flex flex-col justify-between gap-3 border-b border-[#222] pb-3.5 sm:flex-row sm:items-center">
-                <div>
-                  <h3 className="text-xl font-bold text-white">Dashboard Home</h3>
-                  <p className="text-xs text-[#888]">
-                    Registered for {EVENT_INFO.name} on {existingApplication.submittedAt}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsEditing(true)}
-                  className="inline-flex items-center gap-2 self-start rounded-md border border-[#333] bg-black px-3.5 py-2 text-xs font-semibold text-[#ccc] transition hover:border-[#666] hover:text-white sm:self-auto cursor-pointer"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Edit Details
-                </button>
+              <div className="border-b border-[#222] pb-3.5">
+                <h3 className="text-xl font-bold text-white">Home &amp; Team Details</h3>
+                <p className="text-xs text-[#888]">
+                  Team Leader Portal · Registered for {EVENT_INFO.name} on{' '}
+                  {existingApplication.submittedAt}
+                </p>
               </div>
 
               <CountdownTimer
@@ -498,170 +463,42 @@ export function UserDashboard({
                 onTogglePopOut={handleToggleTimerPopOut}
               />
 
-              {!myTeam && pendingTeamInvites.length > 0 && (
-                <div className="space-y-3 rounded-xl border border-[#333] bg-black p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#ededed]">
-                    Pending Team Invitation{pendingTeamInvites.length > 1 ? 's' : ''} (
-                    {pendingTeamInvites.length})
-                  </p>
-                  <div className="space-y-2">
-                    {pendingTeamInvites.map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="flex flex-col justify-between gap-3 rounded-lg border border-[#222] bg-[#121212] p-3.5 sm:flex-row sm:items-center"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-white">
-                            {inv.teamName}{' '}
-                            <span className="ml-1.5 rounded border border-[#333] bg-black px-2 py-0.5 font-mono text-[11px] text-[#ccc]">
-                              {inv.teamCode}
-                            </span>
-                          </p>
-                          <p className="mt-0.5 text-xs text-[#888]">
-                            Invited by {inv.invitedByName} · Accept to join their team
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onRespondTeamInvite(inv.id, true);
-                              setActiveSection('team');
-                            }}
-                            className="rounded-md bg-[#ededed] px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-white cursor-pointer"
-                          >
-                            Accept Invite
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onRespondTeamInvite(inv.id, false)}
-                            className="rounded-md border border-[#333] px-3 py-1.5 text-xs font-medium text-[#aaa] transition hover:border-[#666] hover:text-white cursor-pointer"
-                          >
-                            Decline
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+              {!showFormedTeamView ? (
+                /* Step 1 (Create Team) & Step 2 (Team Registration Form) before displaying Team Members & Team ID Card */
+                <UserTeamSection
+                  currentUser={existingApplication}
+                  myTeam={myTeam}
+                  allApplications={allApplications}
+                  availableTeams={teams}
+                  onCreateTeam={onCreateTeam}
+                  onAddTeamMember={onAddTeamMember}
+                  onAddDemoMembers={onAddDemoMembers}
+                  onUpdateTeam={onUpdateTeam}
+                  onDisbandTeam={onDisbandTeam}
+                />
+              ) : (
+                /* Step 3: Team formed -> Display Team Members alongside the Team ID Card */
+                <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+                  <div className="min-w-0 lg:col-span-8">
+                    <UserTeamSection
+                      currentUser={existingApplication}
+                      myTeam={myTeam}
+                      allApplications={allApplications}
+                      availableTeams={teams}
+                      onCreateTeam={onCreateTeam}
+                      onAddTeamMember={onAddTeamMember}
+                      onAddDemoMembers={onAddDemoMembers}
+                      onUpdateTeam={onUpdateTeam}
+                      onDisbandTeam={onDisbandTeam}
+                    />
+                  </div>
+
+                  <div className="mx-auto w-full max-w-[360px] lg:col-span-4 lg:max-w-none">
+                    <UserIdCard application={existingApplication} team={myTeam} />
                   </div>
                 </div>
               )}
-
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-col rounded-xl border border-[#222] bg-black p-3.5 sm:p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222] pb-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#333] bg-[#121212]">
-                          <User className="h-4 w-4 text-[#ededed]" />
-                        </span>
-                        <div>
-                          <h4 className="text-sm font-bold text-white">Your Details</h4>
-                          <p className="text-[11px] text-[#888]">
-                            Registered on {existingApplication.submittedAt}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${STATUS_BADGE[existingApplication.status]}`}
-                      >
-                        {existingApplication.status}
-                      </span>
-                    </div>
-
-                    <dl className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5">
-                        <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          Name
-                        </dt>
-                        <dd className="mt-1 truncate text-sm font-semibold text-white">
-                          {existingApplication.name}
-                        </dd>
-                      </div>
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5">
-                        <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          Roll No
-                        </dt>
-                        <dd className="mt-1 font-mono text-sm font-semibold text-white">
-                          {existingApplication.rollNo || '—'}
-                        </dd>
-                      </div>
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5">
-                        <dt className="text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          Branch &amp; Sec
-                        </dt>
-                        <dd className="mt-1 text-sm font-semibold text-white">
-                          {existingApplication.branch || '—'}
-                          {existingApplication.section
-                            ? ` — Sec ${existingApplication.section}`
-                            : ''}
-                        </dd>
-                      </div>
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5">
-                        <dt className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          <Phone className="h-3 w-3 text-[#ededed]" />
-                          Mobile Number
-                        </dt>
-                        <dd className="mt-1 font-mono text-sm font-semibold text-white">
-                          {existingApplication.mobileNumber || '—'}
-                        </dd>
-                      </div>
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5 sm:col-span-2">
-                        <dt className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          <Mail className="h-3 w-3 text-[#ededed]" />
-                          Email
-                        </dt>
-                        <dd className="mt-1 break-all text-sm font-semibold text-white">
-                          {existingApplication.email}
-                        </dd>
-                      </div>
-                      <div className="rounded-lg border border-[#222] bg-[#121212] p-2.5 sm:col-span-2">
-                        <dt className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#888]">
-                          <FileText className="h-3 w-3 text-[#ededed]" />
-                          Selected Problem Statement
-                        </dt>
-                        <dd className="mt-1 text-sm font-semibold text-white">
-                          {selectedProblem
-                            ? `${selectedProblem.code} — ${selectedProblem.title}`
-                            : 'Not selected yet'}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <p className="mt-3 flex items-center gap-2 border-t border-[#222] pt-3 text-xs text-emerald-200">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      Registration active — your Hacker ID Card is on the right.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mx-auto w-full max-w-[340px] shrink-0 xl:mx-0 xl:ml-auto">
-                  <UserIdCard application={existingApplication} team={myTeam} />
-                </div>
-              </div>
             </div>
-          )}
-
-          {activeSection === 'team' && (
-            <UserTeamSection
-              currentUser={existingApplication}
-              myTeam={myTeam}
-              allApplications={allApplications}
-              availableTeams={teams}
-              myJoinRequests={myJoinRequests}
-              incomingJoinRequests={incomingJoinRequests}
-              myIncomingInvites={myIncomingInvites}
-              sentTeamInvites={sentTeamInvites}
-              onCreateTeam={onCreateTeam}
-              onCreateDemoTeam={onCreateDemoTeam}
-              onSendJoinRequest={onSendJoinRequest}
-              onCancelJoinRequest={onCancelJoinRequest}
-              onRespondJoinRequest={onRespondJoinRequest}
-              onSendTeamInvite={onSendTeamInvite}
-              onCancelTeamInvite={onCancelTeamInvite}
-              onRespondTeamInvite={onRespondTeamInvite}
-              onUpdateTeam={onUpdateTeam}
-              onLeaveTeam={onLeaveTeam}
-            />
           )}
 
           {activeSection === 'problems' && (
@@ -740,10 +577,10 @@ export function UserDashboard({
             HS
           </div>
           <h2 className="text-center text-lg font-semibold tracking-tight text-white">
-            {EVENT_INFO.name} Registration
+            {EVENT_INFO.name} Team Lead Registration
           </h2>
           <p className="mt-0.5 text-center text-xs text-[#888]">
-            Complete your registration to open your User Dashboard.
+            Complete your Team Leader registration to open the dashboard.
           </p>
 
           <div className="my-3 h-px w-full bg-[#222]" />
@@ -922,22 +759,14 @@ export function UserDashboard({
               </>
             )}
 
+            {formError && <p className="text-xs font-medium text-rose-400">{formError}</p>}
+
             <button
               type="submit"
               className="mt-1 w-full rounded-md bg-[#ededed] py-2.5 text-sm font-medium text-black transition hover:bg-white cursor-pointer"
             >
-              {existingApplication ? 'Save & Go to Dashboard' : 'Submit Registration'}
+              Submit &amp; Open Dashboard
             </button>
-
-            {existingApplication && (
-              <button
-                type="button"
-                onClick={() => setIsEditing(false)}
-                className="w-full rounded-md border border-[#333] bg-transparent py-2 text-xs font-medium text-[#aaa] transition hover:text-white cursor-pointer"
-              >
-                Cancel
-              </button>
-            )}
           </form>
         </div>
       </div>
